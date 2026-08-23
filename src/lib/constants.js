@@ -1,6 +1,9 @@
 export const shopStatuses = ["active", "pending", "flagged", "suspended", "archived"];
 export const productStatuses = ["active", "draft", "flagged", "suspended", "archived"];
-export const userRoles = ["buyer", "seller", "admin"];
+// The server's own vocabulary: "user" is a buyer, and "seller" is an account
+// an admin has approved to open a shop. This list said "buyer", which the API
+// rejects with a 400 - the dropdown offered a role that could never be saved.
+export const userRoles = ["user", "seller", "admin"];
 export const userStatuses = ["active", "pending", "suspended", "deleted"];
 export const buyerCheckStatuses = ["completed", "flagged", "rejected"];
 export const reportStatuses = ["active", "flagged", "rejected"];
@@ -19,6 +22,7 @@ const labels = {
   revoked: "Đã hủy",
   verified: "Đạt kiểm tra",
   trusted: "Tin cậy",
+  user: "Người mua",
   buyer: "Người mua",
   seller: "Người bán",
   admin: "Quản trị viên",
