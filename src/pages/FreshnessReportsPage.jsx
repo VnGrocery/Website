@@ -137,13 +137,14 @@ export default function FreshnessReportsPage() {
               onClick={() =>
                 downloadCsv(
                   `freshness-reports-page-${filters.page || "1"}.csv`,
-                  ["reportId", "shopId", "productId", "reporterUserId", "status", "score", "category", "confidence", "comment", "createdAt"],
+                  ["reportId", "shopId", "productId", "reporterUserId", "status", "reviewStatus", "score", "category", "confidence", "comment", "createdAt"],
                   state.items.map((item) => [
                     item.reportId,
                     item.shopId,
                     item.productId,
                     item.reporterUserId,
                     item.status,
+                    item.reviewStatus,
                     item.score,
                     item.category,
                     item.confidence,
@@ -256,6 +257,10 @@ export default function FreshnessReportsPage() {
                         <td>
                           {roundNumber(item.score)}
                           <div className="small text-muted">{item.category || "-"}, conf {roundNumber(item.confidence)}</div>
+                          {/* Who produced the score. A moderator deciding
+                              whether to keep a report needs to know that
+                              nothing checked this number. */}
+                          <div className="small text-muted">{reviewStatusLabel(item.reviewStatus)}</div>
                         </td>
                         <td>{item.comment || "Không có"}</td>
                         <td>{formatDateTime(item.updatedAt || item.createdAt)}</td>
@@ -309,6 +314,13 @@ async function patchReportWithRetry(api, item, input) {
       moderationNote: input.moderationNote || "",
     }, MODERATION_REQUEST_OPTIONS);
   }
+}
+
+// Only one value exists today. Written as a lookup so an AI-reviewed report
+// reads as itself rather than falling through to the self-reported wording.
+function reviewStatusLabel(reviewStatus) {
+  if (reviewStatus === "self_reported") return "Người mua tự chấm";
+  return reviewStatus || "Không rõ nguồn điểm";
 }
 
 function suggestReportNoteForStatus(status) {
