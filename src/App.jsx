@@ -14,6 +14,7 @@ import LoginPage from "./pages/LoginPage.jsx";
 import ModerationLogsPage from "./pages/ModerationLogsPage.jsx";
 import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
 import ShopDetailPage from "./pages/ShopDetailPage.jsx";
+import SettingsPage from "./pages/SettingsPage.jsx";
 import ShopsPage from "./pages/ShopsPage.jsx";
 import ToolsPage from "./pages/ToolsPage.jsx";
 import UsersPage from "./pages/UsersPage.jsx";
@@ -61,6 +62,7 @@ function AppRoutes() {
         <Route path="events/verify" element={<VerifyResourcePage />} />
         <Route path="events/:eventId/verify" element={<VerifyEventPage />} />
         <Route path="account" element={<AccountPage />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="tools" element={<ToolsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

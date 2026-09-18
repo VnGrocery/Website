@@ -25,6 +25,7 @@ export default function Layout() {
       { to: "/moderation-logs", label: "Lịch sử duyệt", icon: "history" },
       { to: "/events", label: "Lịch sử thay đổi", icon: "stream" },
       { to: "/account", label: "Tài khoản", icon: "user-cog" },
+      { to: "/settings", label: "Cài đặt", icon: "sliders-h" },
     ],
     [alerts.highRiskChecks, alerts.pendingReports],
   );
