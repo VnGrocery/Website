@@ -319,8 +319,22 @@ async function patchReportWithRetry(api, item, input) {
 // Only one value exists today. Written as a lookup so an AI-reviewed report
 // reads as itself rather than falling through to the self-reported wording.
 function reviewStatusLabel(reviewStatus) {
-  if (reviewStatus === "self_reported") return "Người mua tự chấm";
-  return reviewStatus || "Không rõ nguồn điểm";
+  // Deliberately spelled out: "đã đối chứng" is the only one that means the
+  // server agreed with the number, and the rest must not be readable as that.
+  switch (reviewStatus) {
+    case "pending_review":
+      return "Chờ server chấm lại";
+    case "verified":
+      return "Đã đối chứng";
+    case "disputed":
+      return "Lệch điểm, đang tranh chấp";
+    case "failed":
+      return "Không chấm lại được";
+    case "self_reported":
+      return "Người mua tự chấm (chưa đối chứng)";
+    default:
+      return reviewStatus || "Không rõ nguồn điểm";
+  }
 }
 
 function suggestReportNoteForStatus(status) {

@@ -22,6 +22,24 @@ const FIELDS = [
     label: "Độ dài cửa sổ (phút)",
     hint: "Khoảng thời gian dùng để đếm cho cả hai giới hạn trên.",
   },
+  {
+    key: "scoreToleranceAi",
+    label: "Ngưỡng lệch điểm cho phép (0-10)",
+    hint: "Điểm người gửi lệch quá mức này so với điểm máy đối chứng thì báo cáo bị đánh dấu tranh chấp và không được ghi lên chain.",
+    min: "0.1",
+    max: "10",
+    step: "0.1",
+  },
+  {
+    key: "reviewBatchSize",
+    label: "Số báo cáo mỗi lượt đối chứng",
+    hint: "Mỗi nhịp của hàng đợi lấy tối đa bấy nhiêu báo cáo để chấm lại trên server.",
+  },
+  {
+    key: "reviewMaxRetry",
+    label: "Số lần thử lại khi chấm lỗi",
+    hint: "Hết số lần này, báo cáo chuyển sang trạng thái lỗi để quản trị xem, thay vì thử lại mãi.",
+  },
 ];
 
 export default function SettingsPage() {
@@ -43,6 +61,9 @@ export default function SettingsPage() {
           freshnessReportPerHour: String(current.freshnessReportPerHour ?? ""),
           buyerCheckPerHour: String(current.buyerCheckPerHour ?? ""),
           rateLimitWindowMinutes: String(current.rateLimitWindowMinutes ?? ""),
+          scoreToleranceAi: String(current.scoreToleranceAi ?? ""),
+          reviewBatchSize: String(current.reviewBatchSize ?? ""),
+          reviewMaxRetry: String(current.reviewMaxRetry ?? ""),
         });
         setError("");
       } catch (loadError) {
@@ -64,6 +85,9 @@ export default function SettingsPage() {
         freshnessReportPerHour: Number(form.freshnessReportPerHour),
         buyerCheckPerHour: Number(form.buyerCheckPerHour),
         rateLimitWindowMinutes: Number(form.rateLimitWindowMinutes),
+        scoreToleranceAi: Number(form.scoreToleranceAi),
+        reviewBatchSize: Number(form.reviewBatchSize),
+        reviewMaxRetry: Number(form.reviewMaxRetry),
       });
       setSettings(saved);
       toast.success("Đã lưu cấu hình");
@@ -76,12 +100,12 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Cài đặt" subtitle="Giới hạn số lần gửi của mỗi người dùng" />
+      <PageHeader title="Cài đặt" subtitle="Giới hạn tần suất và cách hàng đợi đối chứng chạy" />
       <AlertBanner tone="danger" text={error} />
 
       <div className="row">
         <div className="col-lg-7 mb-4">
-          <Card title="Giới hạn tần suất">
+          <Card title="Giới hạn tần suất và hàng đợi đối chứng">
             {form ? (
               <form onSubmit={handleSubmit}>
                 {FIELDS.map((field) => (
@@ -90,7 +114,9 @@ export default function SettingsPage() {
                     <input
                       className="form-control"
                       type="number"
-                      min="1"
+                      min={field.min ?? "1"}
+                      max={field.max}
+                      step={field.step ?? "1"}
                       value={form[field.key]}
                       onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
                       required

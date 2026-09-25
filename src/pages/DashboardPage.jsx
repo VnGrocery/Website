@@ -11,13 +11,17 @@ import { formatDateTime, roundNumber } from "../lib/format.js";
 
 export default function DashboardPage() {
   const api = useApi();
-  const [state, setState] = useState({ loading: true, error: "", users: [], shops: [], highRiskChecks: [], pendingReports: [] });
+  const [state, setState] = useState({ loading: true, error: "", stats: null, users: [], shops: [], highRiskChecks: [], pendingReports: [] });
 
   useEffect(() => {
     let active = true;
     async function load() {
       try {
-        const [usersResponse, shopsResponse, checksResponse, reportsResponse] = await Promise.all([
+        const [statsResponse, usersResponse, shopsResponse, checksResponse, reportsResponse] = await Promise.all([
+          // The cards below used to count the rows of a paginated list, so
+          // "cửa hàng" read 8 no matter how many there were. This endpoint
+          // counts the whole collection server-side.
+          api.get("/admin/stats"),
           api.get("/admin/users"),
           api.get("/admin/shops", { page: 1, pageSize: 8 }),
           api.get("/admin/buyer-checks", { verdict: "high_risk", status: "completed", page: 1, pageSize: 50 }),
@@ -27,6 +31,7 @@ export default function DashboardPage() {
           setState({
             loading: false,
             error: "",
+            stats: statsResponse || null,
             users: usersResponse.items || [],
             shops: shopsResponse.items || [],
             highRiskChecks: checksResponse.items || [],
@@ -35,7 +40,7 @@ export default function DashboardPage() {
         }
       } catch (error) {
         if (active) {
-          setState({ loading: false, error: error.message, users: [], shops: [], highRiskChecks: [], pendingReports: [] });
+          setState({ loading: false, error: error.message, stats: null, users: [], shops: [], highRiskChecks: [], pendingReports: [] });
         }
       }
     }
@@ -47,10 +52,10 @@ export default function DashboardPage() {
     };
   }, [api]);
 
-  const activeUsers = state.users.filter((item) => normalizeUserStatus(item.status) === "active").length;
-  const pendingShops = state.shops.filter((item) => item.status === "pending").length;
+  const stats = state.stats;
+  const money = stats?.money;
+  const reviewCounts = stats?.freshnessReports?.byReviewStatus || {};
   const riskFlags = state.shops.filter((item) => (item.trustSummary?.highRiskCheckCount || 0) > 0).length;
-  const anchored = state.shops.filter((item) => item.trustSummary?.latestPledgeId).length;
   const dailyCheckTrend = aggregateByDate(state.highRiskChecks.map((event) => event.updatedAt || event.createdAt), 7);
   const dailyReportTrend = aggregateByDate(state.pendingReports.map((event) => event.updatedAt || event.createdAt), 7);
 
@@ -64,17 +69,93 @@ export default function DashboardPage() {
           <SkeletonMetricCards count={6} />
         ) : (
           <>
-            <MetricCard color="primary" title="Người dùng" value={state.users.length} hint={`${activeUsers} đang hoạt động`} icon="users" />
-            <MetricCard color="success" title="Cửa hàng" value={state.shops.length} hint={`${pendingShops} đang chờ duyệt`} icon="store" />
-            <MetricCard color="warning" title="Cần xem lại" value={riskFlags} hint="Có lượt kiểm tra rủi ro cao" icon="exclamation-triangle" />
-            <MetricCard color="info" title="Có cam kết" value={anchored} hint="Cửa hàng đã có dữ liệu đối chiếu" icon="link" />
-            <MetricCard color="danger" title="Buyer check rủi ro cao" value={state.highRiskChecks.length} hint="Cần ưu tiên xử lý" icon="shield-alt" />
-            <MetricCard color="secondary" title="Freshness report chờ duyệt" value={state.pendingReports.length} hint="Đang ở trạng thái active" icon="vial" />
+            <MetricCard
+              color="primary"
+              title="Người dùng"
+              value={stats?.users?.total ?? "—"}
+              hint={`${stats?.users?.byRole?.seller ?? 0} người bán · ${stats?.users?.byRole?.admin ?? 0} quản trị`}
+              icon="users"
+            />
+            <MetricCard
+              color="success"
+              title="Cửa hàng"
+              value={stats?.shops?.total ?? "—"}
+              hint={`${stats?.shops?.byStatus?.pending ?? 0} chờ duyệt · ${stats?.shops?.byStatus?.active ?? 0} đang hoạt động`}
+              icon="store"
+            />
+            <MetricCard
+              color="info"
+              title="Sản phẩm"
+              value={stats?.products?.total ?? "—"}
+              hint={`${stats?.products?.byStatus?.published ?? 0} đang bán · ${stats?.products?.byStatus?.draft ?? 0} bản nháp`}
+              icon="box-open"
+            />
+            <MetricCard
+              color="secondary"
+              title="Báo cáo độ tươi"
+              value={stats?.freshnessReports?.total ?? "—"}
+              hint={`${reviewCounts.verified ?? 0} đã đối chứng · ${stats?.freshnessReports?.anchored ?? 0} đã lên chain`}
+              icon="vial"
+            />
+            <MetricCard
+              color="warning"
+              title="Chờ / lệch điểm"
+              value={(reviewCounts.pending_review ?? 0) + (reviewCounts.disputed ?? 0)}
+              hint={`${reviewCounts.pending_review ?? 0} chờ chấm lại · ${reviewCounts.disputed ?? 0} tranh chấp · ${reviewCounts.failed ?? 0} lỗi`}
+              icon="balance-scale"
+            />
+            <MetricCard
+              color="danger"
+              title="Buyer check rủi ro cao"
+              value={stats?.buyerChecks?.byVerdict?.high_risk ?? state.highRiskChecks.length}
+              hint={`Tổng ${stats?.buyerChecks?.total ?? 0} lượt kiểm tra · ${riskFlags} cửa hàng bị gắn cờ`}
+              icon="shield-alt"
+            />
+            <MetricCard
+              color="info"
+              title="Bình luận"
+              value={stats?.comments?.total ?? "—"}
+              hint={`${stats?.comments?.byStatus?.pending ?? 0} chờ kiểm duyệt · ${stats?.comments?.byStatus?.rejected ?? 0} bị ẩn`}
+              icon="comments"
+            />
+            <MetricCard
+              color="success"
+              title="Ưu đãi đã dùng"
+              value={money?.redeemedTotal ?? "—"}
+              hint={`${formatVnd(money?.redeemedFixedValue)} giá trị cố định · ${money?.redeemedPercentCount ?? 0} lượt % không quy ra tiền`}
+              icon="ticket-alt"
+            />
           </>
         )}
       </div>
 
+      {stats?.partial?.length ? (
+        <AlertBanner
+          tone="warning"
+          text={`Số liệu thiếu phần: ${stats.partial.join(", ")}. Các ô trên đang đếm thiếu đúng những mục này.`}
+        />
+      ) : null}
+
       <div className="row">
+        <div className="col-12 mb-4">
+          <Card title="Doanh thu">
+            {/* Stated rather than shown as 0: this system records traceability
+                evidence, not sales. There is no cart, no order and no payment
+                anywhere in it, so a revenue figure here would be invented. */}
+            <div className="mb-2 font-weight-bold text-gray-800">
+              {money?.hasCheckout ? "Có đơn hàng" : "Chưa có doanh thu để tính"}
+            </div>
+            <p className="text-muted mb-3">{money?.revenueNote || "Đang tải..."}</p>
+            <div className="row">
+              <MoneyFact label="Ưu đãi đã phát hành" value={money?.vouchersTotal} />
+              <MoneyFact label="Đang còn hiệu lực" value={money?.vouchersActive} />
+              <MoneyFact label="Lượt nhận ưu đãi" value={money?.vouchersClaimed} />
+              <MoneyFact label="Lượt đã dùng" value={money?.redeemedTotal} />
+              <MoneyFact label="Giá trị cố định đã dùng" value={formatVnd(money?.redeemedFixedValue)} />
+              <MoneyFact label="Lượt giảm theo % (không quy ra tiền)" value={money?.redeemedPercentCount} />
+            </div>
+          </Card>
+        </div>
         <div className="col-lg-6 mb-4">
           <Card title="Người dùng gần đây" loading={state.loading}>
             {state.loading ? (
@@ -132,6 +213,22 @@ function normalizeUserStatus(value) {
     return normalized;
   }
   return "active";
+}
+
+function MoneyFact({ label, value }) {
+  return (
+    <div className="col-md-4 mb-3">
+      <div className="small text-muted">{label}</div>
+      <div className="font-weight-bold text-gray-800">{value ?? "—"}</div>
+    </div>
+  );
+}
+
+// Undefined stays "—" rather than becoming 0 đ: a figure that has not loaded is
+// not a figure of zero.
+function formatVnd(amount) {
+  if (amount === null || amount === undefined) return "—";
+  return `${Number(amount).toLocaleString("vi-VN")} đ`;
 }
 
 function MetricCard({ color, title, value, hint, icon }) {
