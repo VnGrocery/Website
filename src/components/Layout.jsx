@@ -22,6 +22,7 @@ export default function Layout() {
       { to: "/shops", label: "Cửa hàng", icon: "store-alt" },
       { to: "/buyer-checks", label: "Lượt kiểm tra khách", icon: "clipboard-check", badge: alerts.highRiskChecks },
       { to: "/freshness-reports", label: "Báo cáo độ tươi", icon: "vial", badge: alerts.pendingReports },
+      { to: "/certifications", label: "Chứng nhận", icon: "certificate" },
       { to: "/moderation-logs", label: "Lịch sử duyệt", icon: "history" },
       { to: "/events", label: "Lịch sử thay đổi", icon: "stream" },
       { to: "/account", label: "Tài khoản", icon: "user-cog" },

@@ -19,7 +19,7 @@ export function shortText(value, prefix = 8, suffix = 6) {
 
 export function toneOf(value) {
   if (["active", "completed", "verified", "trusted"].includes(value)) return "success";
-  if (["pending", "draft"].includes(value)) return "warning";
+  if (["pending", "pending_review", "draft"].includes(value)) return "warning";
   if (["flagged", "rejected", "revoked", "suspended", "disabled"].includes(value)) return "danger";
   return "secondary";
 }

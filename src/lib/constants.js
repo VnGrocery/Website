@@ -7,6 +7,7 @@ export const userRoles = ["user", "seller", "admin"];
 export const userStatuses = ["active", "pending", "suspended", "deleted"];
 export const buyerCheckStatuses = ["completed", "flagged", "rejected"];
 export const reportStatuses = ["active", "flagged", "rejected"];
+export const certStatuses = ["pending_review", "verified", "rejected"];
 
 const labels = {
   active: "Hoạt động",
@@ -21,6 +22,7 @@ const labels = {
   rejected: "Không đạt",
   revoked: "Đã hủy",
   verified: "Đạt kiểm tra",
+  pending_review: "Chờ duyệt",
   trusted: "Tin cậy",
   user: "Người mua",
   buyer: "Người mua",

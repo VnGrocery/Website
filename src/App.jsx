@@ -6,6 +6,7 @@ import { ConfirmProvider } from "./components/ConfirmDialog.jsx";
 import { ToastProvider } from "./components/ToastStack.jsx";
 import AccountPage from "./pages/AccountPage.jsx";
 import BuyerChecksPage from "./pages/BuyerChecksPage.jsx";
+import CertificationsPage from "./pages/CertificationsPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import EventsPage from "./pages/EventsPage.jsx";
 import FreshnessReportsPage from "./pages/FreshnessReportsPage.jsx";
@@ -57,6 +58,7 @@ function AppRoutes() {
         <Route path="shops/:shopId" element={<ShopDetailPage />} />
         <Route path="buyer-checks" element={<BuyerChecksPage />} />
         <Route path="freshness-reports" element={<FreshnessReportsPage />} />
+        <Route path="certifications" element={<CertificationsPage />} />
         <Route path="moderation-logs" element={<ModerationLogsPage />} />
         <Route path="events" element={<EventsPage />} />
         <Route path="events/verify" element={<VerifyResourcePage />} />
