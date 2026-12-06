@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import { Icon } from "./Icons.jsx";
 
 export default function PageHeader({
   title,
@@ -24,18 +25,20 @@ export default function PageHeader({
   }
 
   return (
-    <div className="d-sm-flex align-items-start align-items-sm-center justify-content-between mb-4">
-      <div className="mb-3 mb-sm-0">
+    <div className="page-header">
+      <div className="page-header-left">
         {showBack ? (
-          <button type="button" className="btn btn-outline-secondary btn-sm mb-2 page-back-button" onClick={goBack}>
-            <i className="fas fa-arrow-left mr-2" />
-            {backLabel}
-          </button>
+          <div style={{ marginBottom: 6 }}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={goBack}>
+              <Icon name="back" size={14} />
+              <span>{backLabel}</span>
+            </button>
+          </div>
         ) : null}
-        <h1 className="h3 mb-0 text-gray-800">{title}</h1>
-        {subtitle ? <div className="small text-muted mt-1">{subtitle}</div> : null}
+        <h1 className="page-title">{title}</h1>
+        {subtitle ? <p className="page-subtitle">{subtitle}</p> : null}
       </div>
-      {actions}
+      {actions ? <div className="page-actions">{actions}</div> : null}
     </div>
   );
 }

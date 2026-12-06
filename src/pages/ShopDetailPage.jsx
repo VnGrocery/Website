@@ -2,18 +2,20 @@ import { useEffect, useState } from "react";
 import { useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import AlertBanner from "../components/AlertBanner.jsx";
 import Card from "../components/Card.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import DataTable from "../components/DataTable.jsx";
 import EmptyState from "../components/EmptyState.jsx";
+import { Icon } from "../components/Icons.jsx";
+import MediaThumb from "../components/MediaThumb.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
-import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { useToast } from "../components/ToastStack.jsx";
 import { useApi } from "../lib/api.jsx";
-import { labelOf, productStatuses, reportStatuses, shopStatuses } from "../lib/constants.js";
-import { formatDateTime, roundNumber, shortText } from "../lib/format.js";
+import { labelOf, productStatuses, reasonLabelOf, reportStatuses, shopStatuses } from "../lib/constants.js";
+import { formatDateTime, formatVnd, roundNumber, shortText } from "../lib/format.js";
 import { localizeProofAction, localizeProofHeadline, localizeProofSummary } from "../lib/proofI18n.js";
 
-const MODERATION_REQUEST_OPTIONS = { timeoutMs: 45000, retryCount: 1, retryUnsafe: true };
+const MODERATION_REQUEST_OPTIONS = { timeoutMs: 45000, retryCount: 0 };
 const PROOF_REQUEST_OPTIONS = { timeoutMs: 30000, retryCount: 1 };
 const PROOF_AUTO_REFRESH_INTERVAL_MS = 5000;
 const PROOF_AUTO_REFRESH_WINDOW_MS = 90000;
@@ -44,10 +46,10 @@ export default function ShopDetailPage() {
     setState((current) => ({ ...current, loading: true, error: "" }));
     try {
       const [shop, productsResponse, pledgesResponse, reviewsResponse] = await Promise.all([
-        api.get(`/shops/${shopId}`),
-        api.get(`/shops/${shopId}/products`),
-        api.get(`/shops/${shopId}/pledges`),
-        api.get(`/shops/${shopId}/reviews`),
+        api.get(`/admin/shops/${shopId}`),
+        api.get(`/shops/${shopId}/products`).catch(() => ({ items: [] })),
+        api.get(`/shops/${shopId}/pledges`).catch(() => ({ items: [] })),
+        api.get(`/shops/${shopId}/reviews`).catch(() => []),
       ]);
 
       const reportEntries = await Promise.all(
@@ -84,30 +86,20 @@ export default function ShopDetailPage() {
   const focusPledgeId = searchParams.get("focusPledgeId") || "";
 
   useEffect(() => {
-    if (!focusPledgeId) {
-      return;
-    }
-    if (!state.pledges.length) {
-      return;
-    }
-    const exists = state.pledges.some((item) => item.pledgeId === focusPledgeId);
-    if (!exists) {
-      return;
-    }
-    if (state.pledgeProof?.pledgeId === focusPledgeId) {
-      return;
-    }
+    if (!focusPledgeId || !state.pledges.length) return;
+    if (!state.pledges.some((item) => item.pledgeId === focusPledgeId)) return;
+    if (state.pledgeProof?.pledgeId === focusPledgeId) return;
     viewProof(focusPledgeId);
   }, [focusPledgeId, state.pledges, state.pledgeProof?.pledgeId]);
 
   async function moderateShop(status, moderationNote) {
     if (!state.shop?.version) {
-      setState((current) => ({ ...current, error: "Hệ thống chưa trả về phiên bản hiện tại của cửa hàng nên chưa thể duyệt an toàn." }));
+      setState((current) => ({ ...current, error: "Chưa có phiên bản cửa hàng nên chưa thể duyệt an toàn." }));
       return;
     }
     const allowed = await confirm({
       title: "Xác nhận kiểm duyệt cửa hàng",
-      message: `Chuyển trạng thái cửa hàng sang ${labelOf(status)}?`,
+      message: `Chuyển trạng thái cửa hàng "${state.shop.name}" sang ${labelOf(status)}?`,
       confirmLabel: "Áp dụng",
       confirmTone: "warning",
     });
@@ -120,8 +112,17 @@ export default function ShopDetailPage() {
         status,
         moderationNote,
       }, MODERATION_REQUEST_OPTIONS);
-      setState((current) => ({ ...current, saving: "", shop }));
-      toast.success("Đã cập nhật kiểm duyệt cửa hàng");
+      setState((current) => ({
+        ...current,
+        saving: "",
+        shop: {
+          ...current.shop,
+          ...shop,
+          trustSummary: shop.trustSummary?.formulaVersion ? shop.trustSummary : current.shop?.trustSummary,
+          ratingSummary: shop.ratingSummary ?? current.shop?.ratingSummary,
+        },
+      }));
+      toast.success("Đã cập nhật trạng thái cửa hàng.");
     } catch (error) {
       setState((current) => ({ ...current, saving: "", error: error.message }));
     }
@@ -130,7 +131,7 @@ export default function ShopDetailPage() {
   async function moderateProduct(product, status, moderationNote) {
     const allowed = await confirm({
       title: "Xác nhận kiểm duyệt sản phẩm",
-      message: `Chuyển sản phẩm ${product.name} sang ${labelOf(status)}?`,
+      message: `Chuyển "${product.name}" sang ${labelOf(status)}?`,
       confirmLabel: "Áp dụng",
       confirmTone: "warning",
     });
@@ -148,7 +149,7 @@ export default function ShopDetailPage() {
         saving: "",
         products: current.products.map((item) => (item.productId === updated.productId ? updated : item)),
       }));
-      toast.success("Đã cập nhật kiểm duyệt sản phẩm");
+      toast.success("Đã cập nhật trạng thái sản phẩm.");
     } catch (error) {
       setState((current) => ({ ...current, saving: "", error: error.message }));
     }
@@ -156,8 +157,8 @@ export default function ShopDetailPage() {
 
   async function moderateReport(report, status, moderationNote) {
     const allowed = await confirm({
-      title: "Xác nhận kiểm duyệt báo cáo",
-      message: `Chuyển báo cáo ${report.reportId} sang ${labelOf(status)}?`,
+      title: "Xác nhận duyệt báo cáo độ tươi",
+      message: `Chuyển báo cáo ${shortText(report.reportId)} sang ${labelOf(status)}?`,
       confirmLabel: "Áp dụng",
       confirmTone: "warning",
     });
@@ -180,7 +181,7 @@ export default function ShopDetailPage() {
           ),
         },
       }));
-      toast.success("Đã cập nhật báo cáo độ tươi");
+      toast.success("Đã cập nhật báo cáo độ tươi.");
     } catch (error) {
       setState((current) => ({ ...current, saving: "", error: error.message }));
     }
@@ -209,17 +210,11 @@ export default function ShopDetailPage() {
   useEffect(() => {
     const pledgeId = state.proofAutoRefreshPledgeId;
     const until = Number(state.proofAutoRefreshUntil || 0);
-    if (!pledgeId || !until || Date.now() >= until) {
-      return;
-    }
+    if (!pledgeId || !until || Date.now() >= until) return;
     const proof = state.pledgeProof;
-    if (!proof || proof.pledgeId !== pledgeId) {
-      return;
-    }
+    if (!proof || proof.pledgeId !== pledgeId) return;
     const status = String(proof.proofStatus || "").toLowerCase();
-    if (!["unknown", "pending"].includes(status)) {
-      return;
-    }
+    if (!["unknown", "pending"].includes(status)) return;
 
     const timer = window.setTimeout(() => {
       viewProof(pledgeId, true);
@@ -230,9 +225,9 @@ export default function ShopDetailPage() {
   async function runIntegrityAction(pledge, mode) {
     const allowed = await confirm({
       title: `Xác nhận ${labelOf(mode).toLowerCase()}`,
-      message: `${labelOf(mode)} cho cam kết ${pledge.pledgeId}?`,
+      message: `${labelOf(mode)} cho cam kết ${shortText(pledge.pledgeId)}?`,
       confirmLabel: "Xác nhận",
-      confirmTone: mode === "revoke" ? "danger" : "success",
+      confirmTone: mode === "revoke" ? "danger" : "primary",
     });
     if (!allowed) return;
 
@@ -250,223 +245,307 @@ export default function ShopDetailPage() {
         proofAutoRefreshPledgeId: mode === "reanchor" ? updated.pledgeId : current.proofAutoRefreshPledgeId,
         proofAutoRefreshUntil: mode === "reanchor" ? Date.now() + PROOF_AUTO_REFRESH_WINDOW_MS : current.proofAutoRefreshUntil,
       }));
-      toast.success(`Đã ${labelOf(mode).toLowerCase()} cho cam kết`);
-      if (mode === "reanchor") {
-        viewProof(updated.pledgeId, true);
-      }
+      toast.success(`Đã ${labelOf(mode).toLowerCase()} cho cam kết.`);
+      viewProof(updated.pledgeId, true);
     } catch (error) {
       setState((current) => ({ ...current, saving: "", error: error.message }));
     }
   }
 
+  function copyValue(value, label) {
+    if (!value) return;
+    navigator.clipboard?.writeText(value);
+    toast.info(`Đã sao chép ${label}`);
+  }
+
+  const proof = state.pledgeProof;
+  const proofStatus = String(proof?.proofStatus || "").toLowerCase();
+  const proofBannerClass =
+    proofStatus === "verified" ? "verified" : proofStatus === "warning" || proofStatus === "revoked" ? "tampered" : "pending";
+
   return (
     <>
       <PageHeader
         title={state.shop?.name || shopId}
-        subtitle="Xem và duyệt cửa hàng, sản phẩm, đánh giá và dữ liệu đối chiếu"
+        subtitle={state.shop?.address || "Chi tiết sạp hàng, sản phẩm và đối chiếu Blockchain Besu"}
         showBack
         backTo="/shops"
+        backLabel="Danh sách sạp"
+        actions={
+          state.shop ? <StatusBadge value={state.shop.status} /> : null
+        }
       />
-      {!isAdmin ? <AlertBanner tone="info" text="Tài khoản hiện tại chỉ có quyền xem, không có quyền duyệt." /> : null}
+
+      {!isAdmin ? <AlertBanner tone="info" text="Tài khoản hiện tại chỉ có quyền xem." /> : null}
       <AlertBanner tone="danger" text={state.error} />
 
-      <div className="row">
-        <div className="col-12 mb-4">
-          <Card title="Duyệt cửa hàng" loading={state.loading}>
-            {state.shop ? (
-              <ActionForm
-                currentValue={state.shop.status}
-                options={shopStatuses}
-                buttonLabel={state.saving === "shop" ? "Đang lưu..." : "Áp dụng kiểm duyệt"}
-                disabled={!isAdmin || state.saving === "shop" || !state.shop.version}
-                summary={[
-                  ["Chủ sở hữu", state.shop.ownerUserId],
-                  ["Mức tin cậy", `${roundNumber(state.shop.trustSummary?.score)} / ${state.shop.trustSummary?.grade || "Chưa có"}`],
-                  ["Trạng thái hiện tại", labelOf(state.shop.status)],
-                  ["Đánh giá", `${roundNumber(state.shop.ratingSummary?.averageRating)} (${state.shop.ratingSummary?.ratingCount || 0})`],
-                ]}
-                onSubmit={({ value, note }) => moderateShop(value, note)}
-              />
-            ) : null}
-            {!state.shop?.version ? <div className="small text-warning mt-3">Hệ thống chưa trả về `version` của cửa hàng nên tạm thời khóa thao tác duyệt cửa hàng.</div> : null}
-          </Card>
-        </div>
+      <Card title="Thông tin &amp; Kiểm duyệt sạp hàng" loading={state.loading}>
+        {state.shop ? (
+          <ActionForm
+            currentValue={state.shop.status}
+            options={shopStatuses}
+            buttonLabel={state.saving === "shop" ? "Đang lưu..." : "Cập nhật trạng thái"}
+            disabled={!isAdmin || state.saving === "shop" || !state.shop.version}
+            summary={[
+              ["Chủ sở hữu", <span key="o" className="mono">{shortText(state.shop.ownerUserId, 10, 6)}</span>],
+              ["Điện thoại / Zalo", `${state.shop.phone || "Chưa có"}${state.shop.zalo ? ` · Zalo: ${state.shop.zalo}` : ""}`],
+              ["Giờ mở cửa", state.shop.openHours || "Chưa khai báo"],
+              [
+                "Độ tin cậy",
+                state.shop.trustSummary?.grade === "new"
+                  ? "Sạp mới mở"
+                  : `${roundNumber(state.shop.trustSummary?.score, 0)}/100 · ${labelOf(state.shop.trustSummary?.grade || "new")}`,
+              ],
+            ]}
+            onSubmit={({ value, note }) => moderateShop(value, note)}
+          />
+        ) : null}
+      </Card>
 
-        <div className="col-12 mb-4">
-          <Card title="Đánh giá" loading={state.loading}>
-            <DataTable
-              columns={["Người đánh giá", "Điểm", "Trạng thái", "Cập nhật", "Bình luận"]}
-              rows={state.reviews.map((review) => [
-                review.reviewerUserId,
-                review.rating,
-                <StatusBadge key={`${review.reviewId}-status`} value={review.status} />,
-                formatDateTime(review.updatedAt),
-                review.comment || "Không có bình luận",
-              ])}
-              emptyText="Không có đánh giá cho cửa hàng này."
-            />
-          </Card>
-        </div>
-
-        <div className="col-12 mb-4">
-          <Card title="Sản phẩm" loading={state.loading}>
-            {state.products.map((product) => (
-              <div className="card shadow-sm mb-3" key={product.productId}>
-                <div className="card-header py-3 d-flex justify-content-between align-items-center">
-                  <div>
-                    <h6 className="m-0 font-weight-bold text-primary">{product.name}</h6>
-                    <div className="small text-muted">{product.category || "Không có danh mục"}</div>
-                  </div>
-                  <StatusBadge value={product.status} />
-                </div>
-                <div className="card-body">
-                  <ActionForm
-                    currentValue={product.status}
-                    options={productStatuses}
-                    buttonLabel={state.saving === product.productId ? "Đang lưu..." : "Áp dụng kiểm duyệt sản phẩm"}
-                    disabled={!isAdmin || state.saving === product.productId}
-                    summary={[
-                      ["Độ tươi", roundNumber(product.freshnessScore)],
-                      ["Giá", `${roundNumber(product.price)} ${product.currency || ""}`],
-                      ["Nhãn", (product.tags || []).join(", ") || "không có"],
-                    ]}
-                    onSubmit={({ value, note }) => moderateProduct(product, value, note)}
-                  />
-
-                  <hr />
-
-                  <h6 className="font-weight-bold text-gray-800 mb-3">Báo cáo độ tươi</h6>
-                  {(state.reportsByProduct[product.productId] || []).map((report) => (
-                    <div className="border rounded p-3 mb-3 bg-light" key={report.reportId}>
-                      <div className="d-flex justify-content-between align-items-start mb-2">
-                        <div>
-                          <div className="font-weight-bold text-gray-900">{report.reportId}</div>
-                            <div className="small text-muted">{report.comment || "Không có bình luận"}</div>
-                        </div>
-                        <StatusBadge value={report.status} />
-                      </div>
-                      <ActionForm
-                        currentValue={report.status}
-                        options={reportStatuses}
-                        buttonLabel={state.saving === report.reportId ? "Đang lưu..." : "Áp dụng kiểm duyệt báo cáo"}
-                        disabled={!isAdmin || state.saving === report.reportId}
-                        summary={[
-                          ["Điểm", roundNumber(report.score)],
-                          ["Danh mục", report.category || "Chưa có"],
-                          ["Độ tin cậy", roundNumber(report.confidence)],
-                          ["Cập nhật", formatDateTime(report.updatedAt)],
-                        ]}
-                        onSubmit={({ value, note }) => moderateReport(report, value, note)}
-                      />
+      <Card title={`Cam kết lô hàng & Bằng chứng Blockchain (${state.pledges.length})`} loading={state.loading}>
+        <div className="grid-split">
+          <div>
+            {state.pledges.map((pledge) => {
+              const selected = proof?.pledgeId === pledge.pledgeId;
+              return (
+                <div className={`pledge-row${selected ? " selected" : ""}`} key={pledge.pledgeId}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="mono text-strong break-all">{pledge.pledgeId}</div>
+                      <div className="text-small text-muted mono">SHA-256: {shortText(pledge.dataHash, 14, 10)}</div>
                     </div>
-                  ))}
-                  {!(state.reportsByProduct[product.productId] || []).length ? <div className="small text-muted">Không có báo cáo độ tươi cho sản phẩm này.</div> : null}
+                    <StatusBadge value={pledge.integrityStatus || "pending_anchor"} />
+                  </div>
+
+                  <div className="meta-grid" style={{ marginBottom: 12 }}>
+                    <div className="meta-item">
+                      <span className="meta-label">Danh mục</span>
+                      <span className="meta-value">{pledge.category || "—"}</span>
+                    </div>
+                    <div className="meta-item">
+                      <span className="meta-label">Điểm cam kết</span>
+                      <span className="meta-value">{roundNumber(pledge.score)}/10</span>
+                    </div>
+                    <div className="meta-item">
+                      <span className="meta-label">Trạng thái Besu</span>
+                      <span className="meta-value">{labelOf(pledge.chainAnchorStatus || "pending_anchor")}</span>
+                    </div>
+                  </div>
+
+                  <div className="btn-row">
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${selected ? "btn-primary" : "btn-brand-soft"}`}
+                      onClick={() => viewProof(pledge.pledgeId)}
+                    >
+                      <Icon name="shield" size={14} />
+                      <span>{selected ? "Đang đối chiếu" : "Đối chiếu Blockchain"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={!isAdmin || state.saving === `reanchor:${pledge.pledgeId}`}
+                      onClick={() => runIntegrityAction(pledge, "reanchor")}
+                    >
+                      {state.saving === `reanchor:${pledge.pledgeId}` ? "Đang ghi..." : "Ghi lại lên Besu"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger-soft btn-sm"
+                      disabled={!isAdmin || state.saving === `revoke:${pledge.pledgeId}`}
+                      onClick={() => runIntegrityAction(pledge, "revoke")}
+                    >
+                      {state.saving === `revoke:${pledge.pledgeId}` ? "Đang hủy..." : "Thu hồi"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {!state.loading && !state.pledges.length ? <EmptyState text="Sạp hàng này chưa có cam kết lô hàng nào." /> : null}
+          </div>
+
+          <div className="proof-side-panel">
+            {proof ? (
+              <div>
+                <div className={`proof-banner ${proofBannerClass}`}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                    <strong style={{ fontSize: 15 }}>{localizeProofHeadline(proof)}</strong>
+                    <StatusBadge value={proof.integrity?.onChainMatch ? "true" : "false"} label={proof.integrity?.onChainMatch ? "Khớp Besu" : "Chưa khớp"} />
+                  </div>
+                  <p style={{ margin: 0, fontSize: 13 }}>{localizeProofSummary(proof)}</p>
+                </div>
+
+                <div className="proof-kv">
+                  <ProofRow label="Trạng thái toàn vẹn" value={labelOf(proof.integrity?.integrityStatus || "pending_anchor")} />
+                  <ProofRow label="Trạng thái neo chuỗi" value={labelOf(proof.integrity?.chainAnchorStatus || "pending_anchor")} />
+                  {proof.integrity?.mismatchReason ? (
+                    <ProofRow label="Lý do lệch dữ liệu" value={reasonLabelOf(proof.integrity.mismatchReason)} danger />
+                  ) : null}
+                  <ProofRow
+                    label="Mã băm dữ liệu (SHA-256)"
+                    value={proof.integrity?.dataHash || "—"}
+                    mono
+                    onCopy={() => copyValue(proof.integrity?.dataHash, "SHA-256")}
+                  />
+                  <ProofRow
+                    label="Mã giao dịch Besu (TxHash)"
+                    value={proof.integrity?.chainTxHash || "Chưa có giao dịch"}
+                    mono
+                    onCopy={proof.integrity?.chainTxHash ? () => copyValue(proof.integrity?.chainTxHash, "TxHash") : null}
+                  />
+                  <ProofRow
+                    label="Số khối (Block #)"
+                    value={proof.integrity?.chainBlockNumber ? `#${proof.integrity.chainBlockNumber}` : "—"}
+                    mono
+                  />
+                </div>
+
+                <div className="btn-row" style={{ marginBottom: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={state.saving === `proof:${proof.pledgeId}`}
+                    onClick={() => viewProof(proof.pledgeId)}
+                  >
+                    <Icon name="refresh" size={14} />
+                    <span>{state.saving === `proof:${proof.pledgeId}` ? "Đang đối chiếu..." : "Kiểm tra lại trên Besu"}</span>
+                  </button>
+                </div>
+
+                {(proof.recommendedActions || []).length ? (
+                  <div className="btn-row">
+                    {proof.recommendedActions.map((item) => (
+                      <span className="badge badge-neutral" key={item}>{localizeProofAction(item)}</span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="alert">
+                <Icon name="chain" size={18} />
+                <div>Chọn một cam kết ở cột bên trái để đối chiếu trực tiếp mã băm MongoDB với bản ghi trên mạng Blockchain Besu.</div>
+              </div>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      <Card title={`Sản phẩm của sạp (${state.products.length})`} loading={state.loading}>
+        {state.products.map((product, idx) => (
+          <div key={product.productId}>
+            {idx > 0 ? <div className="section-divider" /> : null}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 12 }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                <MediaThumb src={(product.imageUrls || [])[0]} alt={product.name} size={52} emptyLabel="Ảnh SP" />
+                <div>
+                  <div className="text-strong" style={{ fontSize: 15 }}>{product.name}</div>
+                  <div className="text-small text-muted">
+                    {product.category || "Chưa phân loại"} ·{" "}
+                    <span className="price-text">
+                      {formatVnd(product.price)}/{product.unit || "kg"}
+                    </span>{" "}
+                    · Độ tươi: {roundNumber(product.freshnessScore)}/10
+                  </div>
                 </div>
               </div>
-            ))}
-            {!state.loading && !state.products.length ? <EmptyState text="Cửa hàng này chưa có sản phẩm." /> : null}
-          </Card>
-        </div>
+              <StatusBadge value={product.status} />
+            </div>
 
-        <div className="col-12 mb-4">
-          <Card title="Cam kết và bằng chứng" loading={state.loading}>
-            <div className="row">
-              <div className="col-lg-7 mb-4 mb-lg-0">
-                {state.pledges.map((pledge) => (
-                  <div className="card border-left-info shadow-sm mb-3" key={pledge.pledgeId}>
-                    <div className="card-body py-3">
-                      <div className="d-flex justify-content-between align-items-start mb-3">
-                        <div className="pr-2">
-                          <div className="font-weight-bold text-info small break-all">{pledge.pledgeId}</div>
-                          <div className="small text-muted mt-1">Mã dữ liệu: {shortText(pledge.dataHash)}</div>
+            <ActionForm
+              currentValue={product.status}
+              options={productStatuses}
+              buttonLabel={state.saving === product.productId ? "Đang lưu..." : "Lưu duyệt SP"}
+              disabled={!isAdmin || state.saving === product.productId}
+              summary={[]}
+              onSubmit={({ value, note }) => moderateProduct(product, value, note)}
+            />
+
+            {(state.reportsByProduct[product.productId] || []).length > 0 ? (
+              <div style={{ marginTop: 14, paddingLeft: 14, borderLeft: "2px solid var(--border)" }}>
+                <div className="text-small text-strong" style={{ marginBottom: 8 }}>
+                  Báo cáo độ tươi ({(state.reportsByProduct[product.productId] || []).length})
+                </div>
+                {(state.reportsByProduct[product.productId] || []).map((report) => (
+                  <div key={report.reportId} style={{ padding: "10px 0", borderTop: "1px solid var(--border)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                        <MediaThumb src={report.imageUrl || report.imageCid} alt={report.reportId} size={40} emptyLabel="Ảnh" />
+                        <div>
+                          <span className="mono text-strong">{shortText(report.reportId)}</span>{" "}
+                          <span className="text-small text-muted">· {roundNumber(report.score)}/10 · {formatDateTime(report.updatedAt)}</span>
+                          <div className="text-small text-secondary">{report.comment || "Không có ghi chú"}</div>
                         </div>
-                        <StatusBadge value={pledge.integrityStatus} />
                       </div>
-
-                      <div className="pledge-meta-grid small mb-3">
-                        <div><span className="text-muted">Danh mục:</span> {pledge.category || "Không có"}</div>
-                        <div><span className="text-muted">Điểm:</span> {roundNumber(pledge.score)}</div>
-                        <div><span className="text-muted">Đã ghi nhận:</span> {pledge.chainAnchorStatus || "Chưa có"}</div>
-                        <div><span className="text-muted">Tạo bởi:</span> {shortText(pledge.createdByUserId)}</div>
-                      </div>
-
-                      <div className="btn-group btn-group-sm flex-wrap">
-                        <button
-                          type="button"
-                          className={`btn ${state.pledgeProof?.pledgeId === pledge.pledgeId ? "btn-primary" : "btn-outline-primary"}`}
-                          onClick={() => viewProof(pledge.pledgeId)}
-                        >
-                          {state.pledgeProof?.pledgeId === pledge.pledgeId ? "Đang xem bằng chứng" : "Xem bằng chứng"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline-success"
-                          disabled={!isAdmin || state.saving === `reanchor:${pledge.pledgeId}`}
-                          onClick={() => runIntegrityAction(pledge, "reanchor")}
-                        >
-                          {state.saving === `reanchor:${pledge.pledgeId}` ? "Đang ghi nhận..." : "Ghi nhận lại"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline-danger"
-                          disabled={!isAdmin || state.saving === `revoke:${pledge.pledgeId}`}
-                          onClick={() => runIntegrityAction(pledge, "revoke")}
-                        >
-                          {state.saving === `revoke:${pledge.pledgeId}` ? "Đang hủy..." : "Hủy cam kết"}
-                        </button>
-                      </div>
+                      <StatusBadge value={report.status} />
                     </div>
+                    <ActionForm
+                      currentValue={report.status}
+                      options={reportStatuses}
+                      buttonLabel={state.saving === report.reportId ? "Đang lưu..." : "Duyệt báo cáo"}
+                      disabled={!isAdmin || state.saving === report.reportId}
+                      summary={[]}
+                      onSubmit={({ value, note }) => moderateReport(report, value, note)}
+                    />
                   </div>
                 ))}
-                {!state.loading && !state.pledges.length ? <EmptyState text="Cửa hàng này chưa có lịch sử cam kết." /> : null}
               </div>
+            ) : null}
+          </div>
+        ))}
+        {!state.loading && !state.products.length ? <EmptyState text="Sạp hàng này chưa có sản phẩm nào." /> : null}
+      </Card>
 
-              <div className="col-lg-5">
-                <div className="proof-side-panel">
-                  {state.pledgeProof ? (
-                    <div className="card border-left-success shadow-sm">
-                      <div className="card-body py-3">
-                        <h6 className="font-weight-bold text-success text-uppercase mb-2">{localizeProofHeadline(state.pledgeProof)}</h6>
-                        <p className="mb-3">{localizeProofSummary(state.pledgeProof)}</p>
-                        <div className="small mb-1">Tình trạng dữ liệu: {state.pledgeProof.integrity?.integrityStatus || "Chưa có"}</div>
-                        <div className="small mb-1">Tình trạng ghi nhận: {state.pledgeProof.integrity?.chainAnchorStatus || "Chưa có"}</div>
-                        <div className="small mb-3">Lý do chưa khớp: {state.pledgeProof.integrity?.mismatchReason || "không có"}</div>
-                        <button
-                          type="button"
-                          className="btn btn-outline-primary btn-sm mb-3"
-                          disabled={state.saving === `proof:${state.pledgeProof.pledgeId}`}
-                          onClick={() => viewProof(state.pledgeProof.pledgeId)}
-                        >
-                          {state.saving === `proof:${state.pledgeProof.pledgeId}` ? "Đang kiểm tra..." : "Kiểm tra lại ngay"}
-                        </button>
-                        <div className="d-flex flex-wrap">
-                          {(state.pledgeProof.recommendedActions || []).map((item) => (
-                            <span className="badge badge-light border mr-2 mb-2" key={item}>{localizeProofAction(item)}</span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="border rounded bg-light p-3 small text-muted">
-                      Chọn một cam kết ở bên trái để xem bằng chứng và trạng thái xác thực.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </Card>
-        </div>
-      </div>
+      <Card title={`Đánh giá từ khách hàng (${state.reviews.length})`} loading={state.loading} flush>
+        <DataTable
+          columns={["Người đánh giá", "Số sao", "Trạng thái", "Thời gian", "Nhận xét"]}
+          rows={state.reviews.map((review) => [
+            <div key={`${review.reviewId}-u`}>
+              <div className="text-strong">{review.reviewerName || shortText(review.reviewerUserId, 10, 6)}</div>
+              {review.reviewerName ? (
+                <div className="text-small text-muted mono">{shortText(review.reviewerUserId, 10, 6)}</div>
+              ) : null}
+            </div>,
+            <strong key={`${review.reviewId}-r`}>{review.rating}/5</strong>,
+            <StatusBadge key={`${review.reviewId}-s`} value={review.status} />,
+            <span key={`${review.reviewId}-t`} className="text-small text-muted">{formatDateTime(review.updatedAt)}</span>,
+            review.comment || <span className="text-muted">Không có nhận xét</span>,
+          ])}
+          emptyText="Chưa có đánh giá nào cho sạp hàng này."
+        />
+      </Card>
     </>
   );
 }
 
+function ProofRow({ label, value, mono = false, danger = false, onCopy = null }) {
+  return (
+    <div className="proof-kv-row">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <span className="meta-label">{label}</span>
+        {onCopy ? (
+          <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: 24, padding: "0 6px" }} onClick={onCopy}>
+            <Icon name="copy" size={13} />
+            <span>Chép</span>
+          </button>
+        ) : null}
+      </div>
+      <div
+        className={`${mono ? "mono" : "text-strong"} break-all`}
+        style={danger ? { color: "var(--danger)", fontWeight: 600 } : undefined}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
 function ActionForm({ currentValue, options, buttonLabel, disabled, summary, onSubmit }) {
-  const [value, setValue] = useState(currentValue || options[0] || "");
+  const effectiveOptions = currentValue && !options.includes(currentValue) ? [currentValue, ...options] : options;
+  const [value, setValue] = useState(currentValue || effectiveOptions[0] || "");
   const [note, setNote] = useState("");
 
   useEffect(() => {
-    setValue(currentValue || options[0] || "");
+    setValue(currentValue || effectiveOptions[0] || "");
   }, [currentValue, options]);
 
   return (
@@ -476,29 +555,36 @@ function ActionForm({ currentValue, options, buttonLabel, disabled, summary, onS
         onSubmit({ value, note });
       }}
     >
-      <div className="row mb-3">
-        {summary.map(([label, content]) => (
-          <div className="col-md-3 mb-2" key={label}>
-            <div className="small text-muted">{label}</div>
-            <div className="font-weight-bold text-gray-800">{content}</div>
-          </div>
-        ))}
-      </div>
-      <div className="form-row align-items-end">
-        <div className="col-md-3 mb-3">
-          <label>Trạng thái</label>
-          <select className="form-control" value={value} onChange={(event) => setValue(event.target.value)}>
-            {options.map((option) => (
+      {summary.length > 0 ? (
+        <div className="meta-grid" style={{ marginBottom: 14 }}>
+          {summary.map(([label, content]) => (
+            <div className="meta-item" key={label}>
+              <span className="meta-label">{label}</span>
+              <span className="meta-value">{content}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="field-grid">
+        <div className="field" style={{ maxWidth: 200 }}>
+          <label>Trạng thái mới</label>
+          <select className="select select-sm" value={value} onChange={(event) => setValue(event.target.value)}>
+            {effectiveOptions.map((option) => (
               <option key={option} value={option}>{labelOf(option)}</option>
             ))}
           </select>
         </div>
-        <div className="col-md-7 mb-3">
-          <label>Ghi chú xử lý</label>
-          <textarea className="form-control" rows="2" value={note} onChange={(event) => setNote(event.target.value)} />
+        <div className="field">
+          <label>Ghi chú kiểm duyệt</label>
+          <input
+            className="input input-sm"
+            placeholder="Nhập lý do thay đổi trạng thái..."
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+          />
         </div>
-        <div className="col-md-2 mb-3">
-          <button type="submit" className="btn btn-outline-primary btn-block" disabled={disabled}>
+        <div style={{ display: "flex", alignItems: "flex-end" }}>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>
             {buttonLabel}
           </button>
         </div>

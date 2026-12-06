@@ -4,10 +4,11 @@ import Card from "../components/Card.jsx";
 import EmptyState from "../components/EmptyState.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import PaginationBar from "../components/PaginationBar.jsx";
-import { SkeletonBlock } from "../components/Skeleton.jsx";
+import { SkeletonTable } from "../components/Skeleton.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import { useApi } from "../lib/api.jsx";
-import { formatDateTime, fromDatetimeLocalInput, toDatetimeLocalInput } from "../lib/format.js";
+import { labelOf } from "../lib/constants.js";
+import { formatDateTime, fromDatetimeLocalInput, shortText, toDatetimeLocalInput } from "../lib/format.js";
 
 const defaultFilters = {
   actorUserId: "",
@@ -23,16 +24,26 @@ export default function ModerationLogsPage() {
   const [filters, setFilters] = useState(defaultFilters);
   const [state, setState] = useState({ loading: true, error: "", items: [], pagination: null });
 
-  const query = useMemo(() => ({
-    resourceType: filters.resourceType,
-    actorUserId: filters.actorUserId,
-    status: filters.status,
-    action: filters.resourceType === "buyer_check" ? "buyer_check.moderated" : filters.resourceType === "product_freshness_report" ? "product_freshness_report.moderated" : "",
-    createdAfter: fromDatetimeLocalInput(filters.createdAfter),
-    createdBefore: fromDatetimeLocalInput(filters.createdBefore),
-    page: Number(filters.page || "1"),
-    pageSize: 20,
-  }), [filters]);
+  const actionByResource = {
+    buyer_check: "buyer_check.moderated",
+    product_freshness_report: "product_freshness_report.moderated",
+    shop: "shop.moderated",
+    product: "product.moderated",
+  };
+
+  const query = useMemo(
+    () => ({
+      resourceType: filters.resourceType,
+      actorUserId: filters.actorUserId,
+      status: filters.status,
+      action: actionByResource[filters.resourceType] || "",
+      createdAfter: fromDatetimeLocalInput(filters.createdAfter),
+      createdBefore: fromDatetimeLocalInput(filters.createdBefore),
+      page: Number(filters.page || "1"),
+      pageSize: 20,
+    }),
+    [filters],
+  );
 
   useEffect(() => {
     let active = true;
@@ -40,10 +51,24 @@ export default function ModerationLogsPage() {
       try {
         const response = await api.get("/events", query);
         if (!active) return;
+        const rawItems = response.items || [];
+        const items = filters.resourceType
+          ? rawItems
+          : rawItems.filter((event) => {
+              const action = String(event.action || "").toLowerCase();
+              return (
+                action.endsWith(".moderated") ||
+                action.endsWith(".reviewed") ||
+                action === "user.role_updated" ||
+                action === "user.status_updated" ||
+                action === "pledge.reanchored" ||
+                action === "pledge.revoked"
+              );
+            });
         setState({
           loading: false,
           error: "",
-          items: response.items || [],
+          items,
           pagination: response.pagination || null,
         });
       } catch (error) {
@@ -51,7 +76,6 @@ export default function ModerationLogsPage() {
         setState({ loading: false, error: error.message, items: [], pagination: null });
       }
     }
-
     setState((current) => ({ ...current, loading: true, error: "" }));
     load();
     return () => {
@@ -61,82 +85,92 @@ export default function ModerationLogsPage() {
 
   return (
     <>
-      <PageHeader title="Lịch sử duyệt" subtitle="Theo dõi thao tác moderation theo admin, thời gian và trạng thái" />
+      <PageHeader title="Lịch sử duyệt" subtitle="Theo dõi toàn bộ thao tác kiểm duyệt theo quản trị viên, thời gian và ghi chú" />
       <AlertBanner tone="danger" text={state.error} />
 
-      <div className="row">
-        <div className="col-12 mb-4">
-          <Card title="Bộ lọc">
-            <div className="form-row align-items-end">
-              <FilterInput label="Admin (actorUserId)" value={filters.actorUserId} onChange={(actorUserId) => setFilters((current) => ({ ...current, actorUserId, page: "1" }))} />
-              <div className="col-md-3 mb-3">
-                <label>Loại dữ liệu</label>
-                <select className="form-control" value={filters.resourceType} onChange={(event) => setFilters((current) => ({ ...current, resourceType: event.target.value, page: "1" }))}>
-                  <option value="">Tất cả</option>
-                  <option value="buyer_check">Buyer check</option>
-                  <option value="product_freshness_report">Freshness report</option>
-                </select>
-              </div>
-              <FilterInput label="Trạng thái" value={filters.status} onChange={(status) => setFilters((current) => ({ ...current, status, page: "1" }))} />
-            </div>
-            <div className="form-row align-items-end">
-              <DateFilter label="Từ" value={filters.createdAfter} onChange={(createdAfter) => setFilters((current) => ({ ...current, createdAfter, page: "1" }))} />
-              <DateFilter label="Đến" value={filters.createdBefore} onChange={(createdBefore) => setFilters((current) => ({ ...current, createdBefore, page: "1" }))} />
-              <div className="col-md-2 mb-3">
-                <button type="button" className="btn btn-outline-secondary btn-block" onClick={() => setFilters(defaultFilters)}>Đặt lại</button>
-              </div>
-            </div>
-          </Card>
+      <Card title="Bộ lọc">
+        <div className="field-grid">
+          <div className="field">
+            <label>Loại đối tượng</label>
+            <select
+              className="select select-sm"
+              value={filters.resourceType}
+              onChange={(event) => setFilters((current) => ({ ...current, resourceType: event.target.value, page: "1" }))}
+            >
+              <option value="">Tất cả</option>
+              <option value="buyer_check">Lượt kiểm tra khách</option>
+              <option value="product_freshness_report">Báo cáo độ tươi</option>
+              <option value="shop">Cửa hàng</option>
+              <option value="product">Sản phẩm</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Mã quản trị viên</label>
+            <input className="input input-sm" value={filters.actorUserId} onChange={(e) => setFilters((c) => ({ ...c, actorUserId: e.target.value, page: "1" }))} />
+          </div>
+          <div className="field">
+            <label>Từ ngày</label>
+            <input className="input input-sm" type="datetime-local" value={toDatetimeLocalInput(filters.createdAfter)} onChange={(e) => setFilters((c) => ({ ...c, createdAfter: e.target.value, page: "1" }))} />
+          </div>
+          <div className="field">
+            <label>Đến ngày</label>
+            <input className="input input-sm" type="datetime-local" value={toDatetimeLocalInput(filters.createdBefore)} onChange={(e) => setFilters((c) => ({ ...c, createdBefore: e.target.value, page: "1" }))} />
+          </div>
+          <div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setFilters(defaultFilters)}>
+              Đặt lại
+            </button>
+          </div>
         </div>
+      </Card>
 
-        <div className="col-12">
-          <Card title="Dòng thời gian moderation" loading={state.loading}>
-            <div className="table-responsive">
-              <table className="table table-bordered">
-                <thead>
-                  <tr>
-                    <th>Thời gian</th>
-                    <th>Admin</th>
-                    <th>Mục</th>
-                    <th>Trạng thái</th>
-                    <th>Ghi chú</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.loading ? (
-                    <LoadingRows columns={5} rows={8} />
-                  ) : (
-                    state.items.map((event) => {
-                      const payload = safeParse(event.payloadJson);
-                      const note = payload?.after?.moderationNote || payload?.moderationNote || "";
-                      return (
-                        <tr key={event.eventId}>
-                          <td>{formatDateTime(event.createdAt)}</td>
-                          <td>{event.actorUserId}</td>
-                          <td>
-                            <div className="font-weight-bold">{event.resourceType}</div>
-                            <div className="small text-muted">{event.resourceId}</div>
-                          </td>
-                          <td><StatusBadge value={event.status} /></td>
-                          <td>{note || "(không có)"}</td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-              {!state.loading && !state.items.length ? <EmptyState text="Không có bản ghi moderation nào." /> : null}
-            </div>
-            <PaginationBar
-              page={Number(filters.page || "1")}
-              hasNext={Boolean(state.pagination && state.pagination.page < state.pagination.totalPages)}
-              onPrevious={() => setFilters((current) => ({ ...current, page: String(Math.max(Number(current.page || "1") - 1, 1)) }))}
-              onNext={() => setFilters((current) => ({ ...current, page: String(Number(current.page || "1") + 1) }))}
-              summary={state.pagination ? `Trang ${state.pagination.page} / ${state.pagination.totalPages}, tổng ${state.pagination.totalItems} bản ghi` : ""}
-            />
-          </Card>
-        </div>
-      </div>
+      <Card title="Dòng thời gian kiểm duyệt" loading={state.loading} flush>
+        {state.loading ? (
+          <SkeletonTable columns={5} rows={7} />
+        ) : state.items.length ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Thời gian</th>
+                  <th>Người duyệt</th>
+                  <th>Đối tượng</th>
+                  <th>Trạng thái</th>
+                  <th>Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.items.map((event) => {
+                  const payload = safeParse(event.payloadJson);
+                  const note = payload?.after?.moderationNote || payload?.moderationNote || "";
+                  return (
+                    <tr key={event.eventId}>
+                      <td className="text-small text-muted tabular">{formatDateTime(event.createdAt)}</td>
+                      <td className="mono text-small">{shortText(event.actorUserId, 10, 6)}</td>
+                      <td>
+                        <div className="text-strong">{labelOf(event.resourceType)}</div>
+                        <div className="text-small text-muted mono">{shortText(event.resourceId, 10, 6)}</div>
+                      </td>
+                      <td><StatusBadge value={event.status} /></td>
+                      <td>{note || <span className="text-muted">Không có ghi chú</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState text="Không có bản ghi kiểm duyệt nào phù hợp." />
+        )}
+
+        <PaginationBar
+          page={Number(filters.page || "1")}
+          hasNext={Boolean(state.pagination && state.pagination.page < state.pagination.totalPages)}
+          onPrevious={() => setFilters((current) => ({ ...current, page: String(Math.max(Number(current.page || "1") - 1, 1)) }))}
+          onNext={() => setFilters((current) => ({ ...current, page: String(Number(current.page || "1") + 1) }))}
+          summary={state.pagination ? `Trang ${state.pagination.page} / ${state.pagination.totalPages} · Tổng ${state.pagination.totalItems} bản ghi` : ""}
+        />
+      </Card>
     </>
   );
 }
@@ -148,34 +182,4 @@ function safeParse(value) {
   } catch {
     return {};
   }
-}
-
-function FilterInput({ label, value, onChange }) {
-  return (
-    <div className="col-md-3 mb-3">
-      <label>{label}</label>
-      <input className="form-control" value={value} onChange={(event) => onChange(event.target.value)} />
-    </div>
-  );
-}
-
-function DateFilter({ label, value, onChange }) {
-  return (
-    <div className="col-md-2 mb-3">
-      <label>{label}</label>
-      <input className="form-control" type="datetime-local" value={toDatetimeLocalInput(value)} onChange={(event) => onChange(event.target.value)} />
-    </div>
-  );
-}
-
-function LoadingRows({ columns, rows }) {
-  return Array.from({ length: rows }, (_, rowIndex) => (
-    <tr key={`loading-row-${rowIndex}`}>
-      {Array.from({ length: columns }, (_, columnIndex) => (
-        <td key={`loading-cell-${rowIndex}-${columnIndex}`}>
-          <SkeletonBlock height={12} width={`${82 - ((rowIndex + columnIndex) % 3) * 12}%`} />
-        </td>
-      ))}
-    </tr>
-  ));
 }

@@ -2,15 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import AlertBanner from "../components/AlertBanner.jsx";
 import Card from "../components/Card.jsx";
+import EmptyState from "../components/EmptyState.jsx";
+import { Icon } from "../components/Icons.jsx";
+import MediaThumb from "../components/MediaThumb.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import PaginationBar from "../components/PaginationBar.jsx";
-import { SkeletonBlock } from "../components/Skeleton.jsx";
+import { SkeletonTable } from "../components/Skeleton.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
-import { useApi } from "../lib/api.jsx";
-import { buyerCheckStatuses, labelOf } from "../lib/constants.js";
-import { downloadCsv, downloadJson } from "../lib/export.js";
-import { formatDateTime, fromDatetimeLocalInput, roundNumber, toDatetimeLocalInput } from "../lib/format.js";
 import { useToast } from "../components/ToastStack.jsx";
+import { useApi } from "../lib/api.jsx";
+import { buyerCheckStatuses, labelOf, reasonLabelOf } from "../lib/constants.js";
+import { downloadCsv, downloadJson } from "../lib/export.js";
+import { formatDateTime, fromDatetimeLocalInput, roundNumber, shortText, toDatetimeLocalInput } from "../lib/format.js";
 
 const defaultFilters = {
   checkId: "",
@@ -24,7 +27,7 @@ const defaultFilters = {
   createdBefore: "",
   page: "1",
 };
-const MODERATION_REQUEST_OPTIONS = { timeoutMs: 45000, retryCount: 1, retryUnsafe: true };
+const MODERATION_REQUEST_OPTIONS = { timeoutMs: 45000, retryCount: 0 };
 
 export default function BuyerChecksPage() {
   const api = useApi();
@@ -35,6 +38,7 @@ export default function BuyerChecksPage() {
   const filters = useMemo(() => ({ ...defaultFilters, ...Object.fromEntries(searchParams.entries()) }), [searchParams]);
   const [state, setState] = useState({ loading: true, error: "", items: [], pagination: null, selected: [], applying: false });
   const [bulk, setBulk] = useState({ status: "flagged", note: "" });
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -53,7 +57,6 @@ export default function BuyerChecksPage() {
           page: Number(filters.page || "1"),
           pageSize: 20,
         });
-
         if (!active) return;
         setState((current) => ({
           ...current,
@@ -71,11 +74,10 @@ export default function BuyerChecksPage() {
 
     setState((current) => ({ ...current, loading: true, error: "" }));
     load();
-
-    const timer = setInterval(load, 30000);
+    const timer = window.setInterval(load, 30000);
     return () => {
       active = false;
-      clearInterval(timer);
+      window.clearInterval(timer);
     };
   }, [api, filters.checkId, filters.shopId, filters.bundleId, filters.productId, filters.buyerUserId, filters.status, filters.verdict, filters.createdAfter, filters.createdBefore, filters.page]);
 
@@ -88,7 +90,7 @@ export default function BuyerChecksPage() {
         applying: false,
         items: current.items.map((row) => (row.checkId === item.checkId ? { ...row, ...updated } : row)),
       }));
-      toast.success(`Đã cập nhật ${item.checkId} -> ${labelOf(status)}`);
+      toast.success(`Đã cập nhật lượt kiểm tra → ${labelOf(status)}`);
     } catch (error) {
       setState((current) => ({ ...current, applying: false, error: describeModerationError(error) }));
     }
@@ -97,14 +99,13 @@ export default function BuyerChecksPage() {
   async function applyBulkModeration() {
     const targets = state.items.filter((item) => state.selected.includes(item.checkId));
     if (!targets.length) return;
-
     setState((current) => ({ ...current, applying: true, error: "" }));
     try {
       const updates = await Promise.all(
         targets.map(async (item) => {
           const updated = await patchBuyerCheckWithRetry(api, item, {
             status: bulk.status,
-            moderationNote: bulk.note,
+            moderationNote: bulk.note || suggestBuyerNoteForStatus(bulk.status),
           });
           return { checkId: item.checkId, updated };
         }),
@@ -131,18 +132,16 @@ export default function BuyerChecksPage() {
     }));
   }
 
-  const suggestionNote = suggestBuyerNoteForStatus(bulk.status);
-
   return (
     <>
       <PageHeader
         title="Lượt kiểm tra của khách"
-        subtitle="Danh sách chung các lượt buyer check đã ghi nhận trên toàn hệ thống"
+        subtitle="Xem ảnh chụp đối chiếu tại sạp, chênh lệch điểm AI và duyệt các cảnh báo rủi ro"
         actions={
-          <div className="btn-group btn-group-sm">
+          <div className="btn-row">
             <button
               type="button"
-              className="btn btn-outline-secondary"
+              className="btn btn-secondary btn-sm"
               onClick={() =>
                 downloadCsv(
                   `buyer-checks-page-${filters.page || "1"}.csv`,
@@ -165,159 +164,250 @@ export default function BuyerChecksPage() {
                 )
               }
             >
-              Xuất CSV
+              <Icon name="download" size={14} />
+              <span>Xuất CSV</span>
             </button>
-            <button type="button" className="btn btn-outline-secondary" onClick={() => downloadJson(`buyer-checks-page-${filters.page || "1"}.json`, state.items)}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => downloadJson(`buyer-checks-page-${filters.page || "1"}.json`, state.items)}>
               Xuất JSON
             </button>
           </div>
         }
       />
+
       <AlertBanner tone="danger" text={state.error} />
-      {!isAdmin ? <AlertBanner tone="info" text="Tài khoản hiện tại chỉ có quyền xem, không có quyền duyệt." /> : null}
+      {!isAdmin ? <AlertBanner tone="info" text="Tài khoản hiện tại chỉ có quyền xem." /> : null}
 
-      <div className="row">
-        <div className="col-12 mb-4">
-          <Card title="Bộ lọc">
-            <div className="form-row align-items-end">
-              <FilterInput label="Mã check" value={filters.checkId} onChange={(checkId) => setSearchParams(compactQuery({ ...filters, checkId, page: "1" }))} />
-              <FilterInput label="Người mua" value={filters.buyerUserId} onChange={(buyerUserId) => setSearchParams(compactQuery({ ...filters, buyerUserId, page: "1" }))} />
-              <FilterInput label="Cửa hàng" value={filters.shopId} onChange={(shopId) => setSearchParams(compactQuery({ ...filters, shopId, page: "1" }))} />
-              <FilterInput label="Bundle" value={filters.bundleId} onChange={(bundleId) => setSearchParams(compactQuery({ ...filters, bundleId, page: "1" }))} />
-              <FilterInput label="Sản phẩm" value={filters.productId} onChange={(productId) => setSearchParams(compactQuery({ ...filters, productId, page: "1" }))} />
-            </div>
-            <div className="form-row align-items-end">
-              <div className="col-md-2 mb-3">
-                <label>Trạng thái</label>
-                <select className="form-control" value={filters.status} onChange={(event) => setSearchParams(compactQuery({ ...filters, status: event.target.value, page: "1" }))}>
-                  <option value="">Tất cả</option>
-                  {buyerCheckStatuses.map((option) => <option key={option} value={option}>{labelOf(option)}</option>)}
-                </select>
-              </div>
-              <div className="col-md-2 mb-3">
-                <label>Kết luận</label>
-                <select className="form-control" value={filters.verdict} onChange={(event) => setSearchParams(compactQuery({ ...filters, verdict: event.target.value, page: "1" }))}>
-                  <option value="">Tất cả</option>
-                  <option value="trusted">Đáng tin cậy</option>
-                  <option value="warning">Cần chú ý</option>
-                  <option value="high_risk">Rủi ro cao</option>
-                  <option value="no_pledge">Không có pledge</option>
-                </select>
-              </div>
-              <DateFilter label="Từ" value={filters.createdAfter} onChange={(createdAfter) => setSearchParams(compactQuery({ ...filters, createdAfter, page: "1" }))} />
-              <DateFilter label="Đến" value={filters.createdBefore} onChange={(createdBefore) => setSearchParams(compactQuery({ ...filters, createdBefore, page: "1" }))} />
-              <div className="col-md-2 mb-3">
-                <button type="button" className="btn btn-outline-secondary btn-block" onClick={() => setSearchParams(defaultFilters)}>Đặt lại</button>
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        <div className="col-12 mb-4">
-          <Card title="Duyệt hàng loạt" loading={state.loading}>
-            <div className="form-row align-items-end">
-              <div className="col-md-3 mb-3">
-                <label>Trạng thái áp dụng</label>
-                <select className="form-control" value={bulk.status} onChange={(event) => setBulk((current) => ({ ...current, status: event.target.value }))}>
-                  {buyerCheckStatuses.map((option) => <option key={option} value={option}>{labelOf(option)}</option>)}
-                </select>
-              </div>
-              <div className="col-md-5 mb-3">
-                <label>Ghi chú</label>
-                <input className="form-control" value={bulk.note} onChange={(event) => setBulk((current) => ({ ...current, note: event.target.value }))} placeholder={suggestionNote} />
-              </div>
-              <div className="col-md-2 mb-3">
-                <button type="button" className="btn btn-outline-info btn-block" onClick={() => setBulk((current) => ({ ...current, note: suggestionNote }))}>Gợi ý note</button>
-              </div>
-              <div className="col-md-2 mb-3">
-                <button type="button" className="btn btn-primary btn-block" disabled={!isAdmin || !state.selected.length || state.applying} onClick={applyBulkModeration}>
-                  {state.applying ? "Đang áp dụng..." : `Áp dụng ${state.selected.length} mục`}
+      <Card
+        title="Bộ lọc nhanh"
+        actions={
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowAdvancedFilters((prev) => !prev)}
+            >
+              {showAdvancedFilters ? "Ẩn lọc nâng cao" : "Lọc theo mã / thời gian"}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSearchParams({})}>
+              Đặt lại
+            </button>
+          </div>
+        }
+      >
+        <div className="field-grid">
+          <div className="field">
+            <label>Kết luận đối chiếu</label>
+            <div className="filter-pills">
+              {[
+                { value: "", label: "Tất cả" },
+                { value: "high_risk", label: "Rủi ro cao" },
+                { value: "warning", label: "Cần chú ý" },
+                { value: "trusted", label: "Đáng tin cậy" },
+                { value: "no_pledge", label: "Chưa có cam kết" },
+              ].map((option) => (
+                <button
+                  key={option.value || "all"}
+                  type="button"
+                  className={`filter-pill${filters.verdict === option.value ? " active" : ""}`}
+                  onClick={() => setSearchParams(compactQuery({ ...filters, verdict: option.value, page: "1" }))}
+                >
+                  {option.label}
                 </button>
-              </div>
+              ))}
             </div>
-          </Card>
+          </div>
+          <div className="field" style={{ maxWidth: 220 }}>
+            <label>Trạng thái duyệt</label>
+            <select
+              className="select select-sm"
+              value={filters.status}
+              onChange={(event) => setSearchParams(compactQuery({ ...filters, status: event.target.value, page: "1" }))}
+            >
+              <option value="">Tất cả</option>
+              {buyerCheckStatuses.map((option) => (
+                <option key={option} value={option}>{labelOf(option)}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="col-12">
-          <Card title="Danh sách lượt kiểm tra" loading={state.loading}>
-            <div className="table-responsive">
-              <table className="table table-bordered">
-                <thead>
-                  <tr>
-                    <th style={{ width: 36 }}>
-                      <input
-                        type="checkbox"
-                        checked={state.items.length > 0 && state.selected.length === state.items.length}
-                        onChange={(event) => setState((current) => ({ ...current, selected: event.target.checked ? current.items.map((item) => item.checkId) : [] }))}
-                      />
-                    </th>
-                    <th>Mã check</th>
-                    <th>Liên kết</th>
-                    <th>Bundle</th>
-                    <th>Kết luận</th>
-                    <th>Điểm</th>
-                    <th>Lý do</th>
-                    <th>Thời gian</th>
-                    <th>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.loading ? (
-                    <LoadingRows columns={9} rows={8} />
-                  ) : (
-                    state.items.map((item) => (
-                      <tr key={item.checkId}>
-                        <td><input type="checkbox" checked={state.selected.includes(item.checkId)} onChange={() => toggleSelected(item.checkId)} /></td>
-                        <td>
-                          <div className="font-weight-bold">{item.checkId}</div>
-                          <div className="small text-muted">buyer: {item.buyerUserId || "-"}</div>
-                        </td>
-                        <td>
-                          {item.shopId ? <Link to={`/shops/${item.shopId}`}>Shop</Link> : "-"}
-                          {item.pledgeId && item.shopId ? <div className="small"><Link to={`/shops/${item.shopId}?focusPledgeId=${encodeURIComponent(item.pledgeId)}`}>Proof</Link></div> : null}
-                          <div className="small text-muted">product: {item.productId || "-"}</div>
-                        </td>
-                        <td>
-                          <div className="small font-weight-bold">{item.bundleId || "-"}</div>
-                          <div className="small text-muted">location: {item.locationStatus || "-"}</div>
-                        </td>
-                        <td>
-                          <StatusBadge value={item.status || "completed"} />
-                          <div className="small mt-1">{labelVerdict(item.verdict, item.trusted)}</div>
-                        </td>
-                        <td>
-                          {item.pledgeId ? `${roundNumber(item.actualScore)} / ${roundNumber(item.pledgedScore)}` : roundNumber(item.actualScore)}
-                          <div className="small text-muted">Δ {roundNumber(item.scoreDeltaAbs)}</div>
-                        </td>
-                        <td>{(item.reasons || []).join(", ") || "Không có"}</td>
-                        <td>{formatDateTime(item.updatedAt || item.createdAt)}</td>
-                        <td>
-                          <div className="btn-group btn-group-sm flex-wrap">
-                            <button type="button" className="btn btn-outline-warning" disabled={!isAdmin || state.applying} onClick={() => moderateOne(item, "flagged", "flagged due to risk signals")}>Gắn cờ</button>
-                            <button type="button" className="btn btn-outline-danger" disabled={!isAdmin || state.applying} onClick={() => moderateOne(item, "rejected", "rejected after moderation review")}>Từ chối</button>
-                            <button type="button" className="btn btn-outline-success" disabled={!isAdmin || state.applying} onClick={() => moderateOne(item, "completed", "confirmed after admin review")}>Hoàn tất</button>
-                            <Link className="btn btn-outline-primary" to={`/tools?buyerCheckId=${encodeURIComponent(item.checkId)}&expectedVersion=${item.version || 1}`}>Mở công cụ nâng cao</Link>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                  {!state.loading && !state.items.length ? (
-                    <tr><td colSpan="9" className="text-center text-muted py-4">Chưa có lượt kiểm tra nào phù hợp bộ lọc.</td></tr>
-                  ) : null}
-                </tbody>
-              </table>
+        {showAdvancedFilters ? (
+          <div className="field-grid" style={{ marginTop: 14 }}>
+            <div className="field">
+              <label>Mã kiểm tra</label>
+              <input className="input input-sm" value={filters.checkId} onChange={(e) => setSearchParams(compactQuery({ ...filters, checkId: e.target.value, page: "1" }))} />
             </div>
-            <PaginationBar
-              page={Number(filters.page || "1")}
-              hasNext={Boolean(state.pagination && state.pagination.page < state.pagination.totalPages)}
-              onPrevious={() => setSearchParams(compactQuery({ ...filters, page: String(Math.max(Number(filters.page || "1") - 1, 1)) }))}
-              onNext={() => setSearchParams(compactQuery({ ...filters, page: String(Number(filters.page || "1") + 1) }))}
-              summary={state.pagination ? `Trang ${state.pagination.page} / ${state.pagination.totalPages}, tổng ${state.pagination.totalItems} lượt` : ""}
-            />
-          </Card>
+            <div className="field">
+              <label>Mã cửa hàng</label>
+              <input className="input input-sm" value={filters.shopId} onChange={(e) => setSearchParams(compactQuery({ ...filters, shopId: e.target.value, page: "1" }))} />
+            </div>
+            <div className="field">
+              <label>Mã sản phẩm</label>
+              <input className="input input-sm" value={filters.productId} onChange={(e) => setSearchParams(compactQuery({ ...filters, productId: e.target.value, page: "1" }))} />
+            </div>
+            <div className="field">
+              <label>Mã lô (Bundle)</label>
+              <input className="input input-sm" value={filters.bundleId} onChange={(e) => setSearchParams(compactQuery({ ...filters, bundleId: e.target.value, page: "1" }))} />
+            </div>
+            <div className="field">
+              <label>Từ ngày</label>
+              <input className="input input-sm" type="datetime-local" value={toDatetimeLocalInput(filters.createdAfter)} onChange={(e) => setSearchParams(compactQuery({ ...filters, createdAfter: e.target.value, page: "1" }))} />
+            </div>
+            <div className="field">
+              <label>Đến ngày</label>
+              <input className="input input-sm" type="datetime-local" value={toDatetimeLocalInput(filters.createdBefore)} onChange={(e) => setSearchParams(compactQuery({ ...filters, createdBefore: e.target.value, page: "1" }))} />
+            </div>
+          </div>
+        ) : null}
+      </Card>
+
+      {state.selected.length > 0 ? (
+        <div className="bulk-bar">
+          <span className="bulk-count">Đã chọn {state.selected.length} mục</span>
+          <select
+            className="select select-sm"
+            style={{ width: 160 }}
+            value={bulk.status}
+            onChange={(event) => setBulk((current) => ({ ...current, status: event.target.value }))}
+          >
+            {buyerCheckStatuses.map((option) => (
+              <option key={option} value={option}>{labelOf(option)}</option>
+            ))}
+          </select>
+          <input
+            className="input input-sm"
+            style={{ flex: 1, minWidth: 220 }}
+            value={bulk.note}
+            onChange={(event) => setBulk((current) => ({ ...current, note: event.target.value }))}
+            placeholder={suggestBuyerNoteForStatus(bulk.status)}
+          />
+          <button type="button" className="btn btn-primary btn-sm" disabled={!isAdmin || state.applying} onClick={applyBulkModeration}>
+            {state.applying ? "Đang áp dụng..." : "Áp dụng hàng loạt"}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setState((current) => ({ ...current, selected: [] }))}>
+            Bỏ chọn
+          </button>
         </div>
-      </div>
+      ) : null}
+
+      <Card title="Danh sách lượt kiểm tra" loading={state.loading} flush>
+        {state.loading ? (
+          <SkeletonTable columns={8} rows={6} />
+        ) : state.items.length ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 38 }}>
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả"
+                      checked={state.items.length > 0 && state.selected.length === state.items.length}
+                      onChange={(event) =>
+                        setState((current) => ({ ...current, selected: event.target.checked ? current.items.map((item) => item.checkId) : [] }))
+                      }
+                    />
+                  </th>
+                  <th>Ảnh chụp</th>
+                  <th>Mã check &amp; Sạp</th>
+                  <th>Kết luận</th>
+                  <th>Điểm thực / Cam kết</th>
+                  <th>Chi tiết cảnh báo</th>
+                  <th>Thời gian</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.items.map((item) => (
+                  <tr key={item.checkId}>
+                    <td>
+                      <input type="checkbox" checked={state.selected.includes(item.checkId)} onChange={() => toggleSelected(item.checkId)} />
+                    </td>
+                    <td>
+                      <MediaThumb
+                        src={item.imageUrl || item.imageCid}
+                        alt={`Ảnh kiểm tra ${item.checkId}`}
+                        size={52}
+                        emptyLabel="Không có ảnh"
+                      />
+                    </td>
+                    <td>
+                      <div className="mono text-strong">{shortText(item.checkId, 10, 6)}</div>
+                      <div className="text-small">
+                        {item.shopId ? <Link to={`/shops/${item.shopId}`}>Mở sạp</Link> : "—"}
+                        {item.pledgeId && item.shopId ? (
+                          <>
+                            {" · "}
+                            <Link to={`/shops/${item.shopId}?focusPledgeId=${encodeURIComponent(item.pledgeId)}`}>Xem bằng chứng</Link>
+                          </>
+                        ) : null}
+                      </div>
+                      {item.bundleId ? <div className="text-small text-muted mono">Lô: {shortText(item.bundleId, 8, 5)}</div> : null}
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                        <StatusBadge value={item.verdict || (item.trusted ? "trusted" : "warning")} />
+                        <StatusBadge value={item.status || "completed"} />
+                      </div>
+                    </td>
+                    <td className="tabular">
+                      <strong>{roundNumber(item.actualScore)}</strong>
+                      {item.pledgeId ? ` / ${roundNumber(item.pledgedScore)}` : ""}
+                      <div className="text-small text-muted">Lệch Δ {roundNumber(item.scoreDeltaAbs)}</div>
+                    </td>
+                    <td className="text-small" style={{ maxWidth: 240 }}>
+                      {(item.reasons || []).length ? (
+                        (item.reasons || []).map((code) => <div key={code}>• {reasonLabelOf(code)}</div>)
+                      ) : (
+                        <span className="text-muted">Không có cảnh báo</span>
+                      )}
+                    </td>
+                    <td className="text-small text-muted tabular">{formatDateTime(item.updatedAt || item.createdAt)}</td>
+                    <td>
+                      <div className="btn-row">
+                        <button
+                          type="button"
+                          className="btn btn-brand-soft btn-sm"
+                          disabled={!isAdmin || state.applying}
+                          onClick={() => moderateOne(item, "completed", "Đã xác nhận sau khi quản trị kiểm tra")}
+                        >
+                          Xác nhận
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-warn-soft btn-sm"
+                          disabled={!isAdmin || state.applying}
+                          onClick={() => moderateOne(item, "flagged", "Gắn cờ theo dõi do có tín hiệu rủi ro")}
+                        >
+                          Gắn cờ
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger-soft btn-sm"
+                          disabled={!isAdmin || state.applying}
+                          onClick={() => moderateOne(item, "rejected", "Từ chối do dữ liệu kiểm tra không hợp lệ")}
+                        >
+                          Từ chối
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState text="Chưa có lượt kiểm tra nào phù hợp bộ lọc." />
+        )}
+
+        <PaginationBar
+          page={Number(filters.page || "1")}
+          hasNext={Boolean(state.pagination && state.pagination.page < state.pagination.totalPages)}
+          onPrevious={() => setSearchParams(compactQuery({ ...filters, page: String(Math.max(Number(filters.page || "1") - 1, 1)) }))}
+          onNext={() => setSearchParams(compactQuery({ ...filters, page: String(Number(filters.page || "1") + 1) }))}
+          summary={state.pagination ? `Trang ${state.pagination.page} / ${state.pagination.totalPages} · Tổng ${state.pagination.totalItems} lượt` : ""}
+        />
+      </Card>
     </>
   );
 }
@@ -330,9 +420,7 @@ async function patchBuyerCheckWithRetry(api, item, input) {
       moderationNote: input.moderationNote || "",
     }, MODERATION_REQUEST_OPTIONS);
   } catch (error) {
-    if (!String(error.message || "").toLowerCase().includes("version conflict")) {
-      throw error;
-    }
+    if (!String(error.message || "").toLowerCase().includes("version conflict")) throw error;
     const latest = await api.get("/admin/buyer-checks", { checkId: item.checkId, page: 1, pageSize: 1 }, { timeoutMs: 45000, retryCount: 1 });
     const latestVersion = latest.items?.[0]?.version || item.version || 1;
     return api.patch(`/admin/buyer-checks/${item.checkId}/moderation`, {
@@ -347,56 +435,14 @@ function compactQuery(input) {
   return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== "" && value !== undefined && value !== null));
 }
 
-function labelVerdict(verdict, trusted) {
-  if (trusted || verdict === "trusted") return "Đáng tin cậy";
-  if (verdict === "high_risk") return "Rủi ro cao";
-  if (verdict === "warning") return "Cần chú ý";
-  if (verdict === "no_pledge") return "Không có cam kết đối chiếu";
-  return verdict || "Chưa có";
-}
-
 function suggestBuyerNoteForStatus(status) {
-  if (status === "flagged") return "flagged due to risk signals";
-  if (status === "rejected") return "rejected after moderation review";
-  return "confirmed after admin review";
-}
-
-function FilterInput({ label, value, onChange }) {
-  return (
-    <div className="col-md-3 mb-3">
-      <label>{label}</label>
-      <input className="form-control" value={value} onChange={(event) => onChange(event.target.value)} />
-    </div>
-  );
-}
-
-function DateFilter({ label, value, onChange }) {
-  return (
-    <div className="col-md-2 mb-3">
-      <label>{label}</label>
-      <input className="form-control" type="datetime-local" value={toDatetimeLocalInput(value)} onChange={(event) => onChange(event.target.value)} />
-    </div>
-  );
+  if (status === "flagged") return "Gắn cờ theo dõi do có tín hiệu rủi ro";
+  if (status === "rejected") return "Từ chối sau khi quản trị viên rà soát";
+  return "Đã xác nhận sau khi quản trị viên kiểm tra";
 }
 
 function describeModerationError(error) {
-  if (error?.status === 403) {
-    return "Tai khoan hien tai khong co quyen duyet cac muc nay.";
-  }
-  if (error?.name === "TimeoutError") {
-    return "Khong nhan duoc phan hoi tu server trong thoi gian cho phep.";
-  }
-  return error?.message || "Khong the xu ly yeu cau.";
-}
-
-function LoadingRows({ columns, rows }) {
-  return Array.from({ length: rows }, (_, rowIndex) => (
-    <tr key={`loading-row-${rowIndex}`}>
-      {Array.from({ length: columns }, (_, columnIndex) => (
-        <td key={`loading-cell-${rowIndex}-${columnIndex}`}>
-          <SkeletonBlock height={12} width={`${82 - ((rowIndex + columnIndex) % 3) * 12}%`} />
-        </td>
-      ))}
-    </tr>
-  ));
+  if (error?.status === 403) return "Tài khoản hiện tại không có quyền duyệt các mục này.";
+  if (error?.name === "TimeoutError") return "Không nhận được phản hồi từ máy chủ trong thời gian cho phép.";
+  return error?.message || "Không thể xử lý yêu cầu.";
 }

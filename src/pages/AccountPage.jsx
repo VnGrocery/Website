@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import AlertBanner from "../components/AlertBanner.jsx";
 import Card from "../components/Card.jsx";
 import PageHeader from "../components/PageHeader.jsx";
-import { useApi } from "../lib/api.jsx";
+import StatusBadge from "../components/StatusBadge.jsx";
 import { useToast } from "../components/ToastStack.jsx";
+import { useApi } from "../lib/api.jsx";
+import { useSession } from "../lib/session.jsx";
 
 export default function AccountPage() {
   const api = useApi();
+  const navigate = useNavigate();
+  const { clearSession } = useSession();
   const toast = useToast();
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState("");
@@ -23,9 +28,7 @@ export default function AccountPage() {
           setError("");
         }
       } catch (loadError) {
-        if (active) {
-          setError(loadError.message);
-        }
+        if (active) setError(loadError.message);
       }
     }
     load();
@@ -39,9 +42,11 @@ export default function AccountPage() {
     setBusy(true);
     setError("");
     try {
-      const response = await api.post("/me/password", form);
-      toast.success(response.status || "Đổi mật khẩu thành công");
+      await api.post("/me/password", form);
+      toast.success("Đã đổi mật khẩu. Vui lòng đăng nhập lại bằng mật khẩu mới.");
       setForm({ currentPassword: "", newPassword: "" });
+      clearSession();
+      navigate("/login", { replace: true });
     } catch (submitError) {
       setError(submitError.message);
     } finally {
@@ -51,52 +56,64 @@ export default function AccountPage() {
 
   return (
     <>
-      <PageHeader title="Tài khoản" subtitle="Thông tin phiên đăng nhập và đổi mật khẩu" />
+      <PageHeader title="Tài khoản quản trị" subtitle="Thông tin phiên đăng nhập hiện tại và cập nhật mật khẩu bảo mật" />
       <AlertBanner tone="danger" text={error} />
 
-      <div className="row">
-        <div className="col-lg-6 mb-4">
-          <Card title="Thông tin tài khoản">
-            <div className="mb-3">
-              <div className="small text-muted">Mã người dùng</div>
-              <div className="font-weight-bold text-gray-800">{profile?.userId || "Chưa có"}</div>
+      <div className="grid-2">
+        <Card title="Hồ sơ đang đăng nhập">
+          <div className="field-stack">
+            <div className="meta-item">
+              <span className="meta-label">Mã tài khoản</span>
+              <span className="meta-value mono break-all">{profile?.userId || "Đang tải..."}</span>
+            </div>
+            <div className="meta-item">
+              <span className="meta-label">Email</span>
+              <span className="meta-value">{profile?.email || "—"}</span>
+            </div>
+            <div className="meta-item">
+              <span className="meta-label">Tên hiển thị</span>
+              <span className="meta-value">{profile?.displayName || "—"}</span>
+            </div>
+            <div className="meta-item">
+              <span className="meta-label">Vai trò</span>
+              <span className="meta-value"><StatusBadge value={profile?.role || "admin"} /></span>
+            </div>
+          </div>
+        </Card>
+
+        <Card title="Đổi mật khẩu">
+          <form className="field-stack" onSubmit={handleChangePassword}>
+            <div className="field">
+              <label htmlFor="acc-cur-pw">Mật khẩu hiện tại</label>
+              <input
+                id="acc-cur-pw"
+                className="input"
+                type="password"
+                value={form.currentPassword}
+                onChange={(event) => setForm({ ...form, currentPassword: event.target.value })}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="acc-new-pw">Mật khẩu mới</label>
+              <input
+                id="acc-new-pw"
+                className="input"
+                type="password"
+                minLength={8}
+                placeholder="Tối thiểu 8 ký tự"
+                value={form.newPassword}
+                onChange={(event) => setForm({ ...form, newPassword: event.target.value })}
+                required
+              />
             </div>
             <div>
-              <div className="small text-muted">Email</div>
-              <div className="font-weight-bold text-gray-800">{profile?.email || "Chưa có"}</div>
-            </div>
-          </Card>
-        </div>
-
-        <div className="col-lg-6 mb-4">
-          <Card title="Đổi mật khẩu">
-            <form onSubmit={handleChangePassword}>
-              <div className="form-group">
-                <label>Mật khẩu hiện tại</label>
-                <input
-                  className="form-control"
-                  type="password"
-                  value={form.currentPassword}
-                  onChange={(event) => setForm({ ...form, currentPassword: event.target.value })}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label>Mật khẩu mới</label>
-                <input
-                  className="form-control"
-                  type="password"
-                  value={form.newPassword}
-                  onChange={(event) => setForm({ ...form, newPassword: event.target.value })}
-                  required
-                />
-              </div>
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? "Đang lưu..." : "Đổi mật khẩu"}
+                {busy ? "Đang cập nhật..." : "Lưu mật khẩu mới"}
               </button>
-            </form>
-          </Card>
-        </div>
+            </div>
+          </form>
+        </Card>
       </div>
     </>
   );

@@ -1,44 +1,53 @@
 import { useEffect, useState } from "react";
 import AlertBanner from "../components/AlertBanner.jsx";
 import Card from "../components/Card.jsx";
+import LoadingBlock from "../components/LoadingBlock.jsx";
 import PageHeader from "../components/PageHeader.jsx";
-import { useApi } from "../lib/api.jsx";
 import { useToast } from "../components/ToastStack.jsx";
+import { useApi } from "../lib/api.jsx";
 import { formatDateTime } from "../lib/format.js";
 
 const FIELDS = [
   {
     key: "freshnessReportPerHour",
-    label: "Báo cáo độ tươi / người / cửa sổ",
-    hint: "Số lần một người mua được gửi ảnh chấm độ tươi trong mỗi cửa sổ.",
+    label: "Giới hạn báo cáo độ tươi / người / cửa sổ",
+    hint: "Số lần tối đa một người mua được gửi ảnh đánh giá độ tươi trong mỗi cửa sổ thời gian.",
   },
   {
     key: "buyerCheckPerHour",
-    label: "Lượt kiểm tra / người / cửa sổ",
-    hint: "Số lần một người mua được quét mã kiểm tra trong mỗi cửa sổ.",
+    label: "Giới hạn lượt kiểm tra QR / người / cửa sổ",
+    hint: "Số lần tối đa một người mua được quét QR đối chiếu trong mỗi cửa sổ thời gian.",
   },
   {
     key: "rateLimitWindowMinutes",
-    label: "Độ dài cửa sổ (phút)",
-    hint: "Khoảng thời gian dùng để đếm cho cả hai giới hạn trên.",
+    label: "Độ dài cửa sổ giới hạn (phút)",
+    hint: "Khoảng thời gian áp dụng cho hai ngưỡng chống spam ở trên.",
   },
   {
     key: "scoreToleranceAi",
-    label: "Ngưỡng lệch điểm cho phép (0-10)",
-    hint: "Điểm người gửi lệch quá mức này so với điểm máy đối chứng thì báo cáo bị đánh dấu tranh chấp và không được ghi lên chain.",
+    label: "Ngưỡng lệch điểm ONNX cho phép (0 – 10)",
+    hint: "Độ chênh lệch tối đa giữa điểm cam kết của sạp và điểm chấm ONNX trên thiết bị người mua trước khi gắn cảnh báo.",
     min: "0.1",
     max: "10",
     step: "0.1",
   },
   {
+    key: "priceAlertPercent",
+    label: "Ngưỡng cảnh báo lệch giá thị trường (%)",
+    hint: "Khi giá niêm yết lệch quá tỷ lệ phần trăm này (1 – 100%) so với trung bình khu vực, hệ thống gắn cờ cảnh báo biến động giá.",
+    min: "1",
+    max: "100",
+    step: "1",
+  },
+  {
     key: "reviewBatchSize",
-    label: "Số báo cáo mỗi lượt đối chứng",
-    hint: "Mỗi nhịp của hàng đợi lấy tối đa bấy nhiêu báo cáo để chấm lại trên server.",
+    label: "Số lượng bản ghi mỗi lượt xử lý hàng đợi",
+    hint: "Giới hạn số lượng báo cáo xử lý trong mỗi chu kỳ nền (chấm độ tươi hiện chạy trực tiếp bằng ONNX trên ứng dụng di động).",
   },
   {
     key: "reviewMaxRetry",
-    label: "Số lần thử lại khi chấm lỗi",
-    hint: "Hết số lần này, báo cáo chuyển sang trạng thái lỗi để quản trị xem, thay vì thử lại mãi.",
+    label: "Số lần thử lại tối đa cho hàng đợi nền",
+    hint: "Vượt quá số lần này, bản ghi gặp lỗi sẽ dừng thử lại để quản trị viên rà soát thủ công.",
   },
 ];
 
@@ -62,6 +71,7 @@ export default function SettingsPage() {
           buyerCheckPerHour: String(current.buyerCheckPerHour ?? ""),
           rateLimitWindowMinutes: String(current.rateLimitWindowMinutes ?? ""),
           scoreToleranceAi: String(current.scoreToleranceAi ?? ""),
+          priceAlertPercent: String(current.priceAlertPercent ?? "30"),
           reviewBatchSize: String(current.reviewBatchSize ?? ""),
           reviewMaxRetry: String(current.reviewMaxRetry ?? ""),
         });
@@ -86,11 +96,12 @@ export default function SettingsPage() {
         buyerCheckPerHour: Number(form.buyerCheckPerHour),
         rateLimitWindowMinutes: Number(form.rateLimitWindowMinutes),
         scoreToleranceAi: Number(form.scoreToleranceAi),
+        priceAlertPercent: Number(form.priceAlertPercent),
         reviewBatchSize: Number(form.reviewBatchSize),
         reviewMaxRetry: Number(form.reviewMaxRetry),
       });
       setSettings(saved);
-      toast.success("Đã lưu cấu hình");
+      toast.success("Đã lưu cấu hình hệ thống (đã ghi nhật ký ký số).");
     } catch (submitError) {
       setError(submitError.message);
     } finally {
@@ -100,60 +111,65 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Cài đặt" subtitle="Giới hạn tần suất và cách hàng đợi đối chứng chạy" />
+      <PageHeader
+        title="Cài đặt hệ thống"
+        subtitle="Điều chỉnh ngưỡng chống spam, dung sai đối chiếu ONNX và cảnh báo biến động giá"
+      />
       <AlertBanner tone="danger" text={error} />
 
-      <div className="row">
-        <div className="col-lg-7 mb-4">
-          <Card title="Giới hạn tần suất và hàng đợi đối chứng">
-            {form ? (
-              <form onSubmit={handleSubmit}>
-                {FIELDS.map((field) => (
-                  <div className="form-group" key={field.key}>
-                    <label>{field.label}</label>
-                    <input
-                      className="form-control"
-                      type="number"
-                      min={field.min ?? "1"}
-                      max={field.max}
-                      step={field.step ?? "1"}
-                      value={form[field.key]}
-                      onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
-                      required
-                    />
-                    <small className="form-text text-muted">{field.hint}</small>
-                  </div>
-                ))}
+      <div className="grid-settings">
+        <Card title="Tham số vận hành &amp; Kiểm duyệt">
+          {form ? (
+            <form className="field-stack" onSubmit={handleSubmit}>
+              {FIELDS.map((field) => (
+                <div className="field" key={field.key}>
+                  <label htmlFor={`setting-${field.key}`}>{field.label}</label>
+                  <input
+                    id={`setting-${field.key}`}
+                    className="input tabular"
+                    type="number"
+                    min={field.min ?? "1"}
+                    max={field.max}
+                    step={field.step ?? "1"}
+                    value={form[field.key]}
+                    onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
+                    required
+                  />
+                  <span className="field-hint">{field.hint}</span>
+                </div>
+              ))}
+              <div>
                 <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? "Đang lưu..." : "Lưu cấu hình"}
+                  {busy ? "Đang lưu cấu hình..." : "Lưu cấu hình"}
                 </button>
-              </form>
-            ) : (
-              <div className="text-muted">Đang tải...</div>
-            )}
-          </Card>
-        </div>
-
-        <div className="col-lg-5 mb-4">
-          <Card title="Lần sửa gần nhất">
-            {/* Every change is signed into the event log, so the person who
-                raised a limit can be named here rather than guessed at. */}
-            <div className="mb-3">
-              <div className="small text-muted">Phiên bản</div>
-              <div className="font-weight-bold text-gray-800">{settings?.version ?? "Chưa có"}</div>
-            </div>
-            <div className="mb-3">
-              <div className="small text-muted">Người sửa</div>
-              <div className="font-weight-bold text-gray-800">{settings?.updatedByUserId || "Chưa ai sửa"}</div>
-            </div>
-            <div>
-              <div className="small text-muted">Thời điểm</div>
-              <div className="font-weight-bold text-gray-800">
-                {settings?.updatedAt ? formatDateTime(settings.updatedAt) : "Đang dùng giá trị mặc định"}
               </div>
+            </form>
+          ) : (
+            <LoadingBlock />
+          )}
+        </Card>
+
+        <Card title="Nhật ký cập nhật gần nhất">
+          <div className="field-stack">
+            <div className="meta-item">
+              <span className="meta-label">Phiên bản cấu hình</span>
+              <span className="meta-value mono">v{settings?.version ?? 0}</span>
             </div>
-          </Card>
-        </div>
+            <div className="meta-item">
+              <span className="meta-label">Người cập nhật</span>
+              <span className="meta-value mono break-all">{settings?.updatedByUserId || "Giá trị mặc định"}</span>
+            </div>
+            <div className="meta-item">
+              <span className="meta-label">Thời điểm thay đổi</span>
+              <span className="meta-value">
+                {settings?.updatedAt ? formatDateTime(settings.updatedAt) : "Chưa từng chỉnh sửa"}
+              </span>
+            </div>
+            <p className="field-hint" style={{ margin: 0 }}>
+              Mỗi lần lưu cấu hình sẽ được ký bằng khóa Ed25519 và ghi vào Nhật ký thay đổi để truy vết trách nhiệm quản trị.
+            </p>
+          </div>
+        </Card>
       </div>
     </>
   );

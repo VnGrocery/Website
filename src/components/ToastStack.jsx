@@ -5,7 +5,7 @@ const ToastContext = createContext(null);
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
 
-  function pushToast({ tone = "secondary", text }) {
+  function pushToast({ tone = "neutral", text }) {
     const id = `${Date.now()}-${Math.random()}`;
     setItems((current) => [...current, { id, tone, text }]);
     window.setTimeout(() => {
@@ -32,9 +32,9 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="toast-stack-react">
+      <div className="toast-stack" aria-live="polite">
         {items.map((item) => (
-          <div key={item.id} className={`alert alert-${item.tone} shadow-sm mb-2`}>
+          <div key={item.id} className={`toast-item ${item.tone}`}>
             {item.text}
           </div>
         ))}

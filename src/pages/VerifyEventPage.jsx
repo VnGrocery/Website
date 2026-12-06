@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import AlertBanner from "../components/AlertBanner.jsx";
 import Card from "../components/Card.jsx";
+import LoadingBlock from "../components/LoadingBlock.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import { useApi } from "../lib/api.jsx";
+import { labelOf } from "../lib/constants.js";
 
 export default function VerifyEventPage() {
   const api = useApi();
@@ -16,13 +18,9 @@ export default function VerifyEventPage() {
     async function load() {
       try {
         const result = await api.get(`/events/${eventId}/verify`);
-        if (active) {
-          setState({ loading: false, error: "", result });
-        }
+        if (active) setState({ loading: false, error: "", result });
       } catch (error) {
-        if (active) {
-          setState({ loading: false, error: error.message, result: null });
-        }
+        if (active) setState({ loading: false, error: error.message, result: null });
       }
     }
     load();
@@ -31,46 +29,74 @@ export default function VerifyEventPage() {
     };
   }, [api, eventId]);
 
+  const res = state.result;
+
   return (
     <>
       <PageHeader
-        title={`Kiểm tra thay đổi ${eventId}`}
-        subtitle="Xem chi tiết độ tin cậy của một thay đổi đã ghi nhận"
+        title="Xác thực chữ ký sự kiện"
+        subtitle={`Mã sự kiện: ${eventId}`}
         showBack
         backTo="/events"
+        backLabel="Nhật ký thay đổi"
       />
       <AlertBanner tone="danger" text={state.error} />
 
-      <div className="row">
-        <div className="col-12">
-          <Card title="Kết quả kiểm tra" loading={state.loading}>
-            {state.result ? (
-              <div className="row">
-                <Metric label="Loại mục" value={state.result.resourceType} />
-                <Metric label="Mã mục" value={state.result.resourceId} />
-                <Metric label="Số thứ tự" value={state.result.sequence} />
-                <Metric label="Mục trước đó" value={state.result.previousEventId || "Không có"} />
-                <Metric label="Nội dung có khớp" value={<StatusBadge value={String(state.result.contentHashValid)} tone={state.result.contentHashValid ? "success" : "danger"} />} />
-                <Metric label="Dấu xác nhận hợp lệ" value={<StatusBadge value={String(state.result.signatureValid)} tone={state.result.signatureValid ? "success" : "danger"} />} />
-                <Metric label="Liên kết trước sau" value={<StatusBadge value={String(state.result.chainLinkValid)} tone={state.result.chainLinkValid ? "success" : "danger"} />} />
-                <Metric label="Có bản ghi trước" value={<StatusBadge value={String(state.result.previousEventPresent)} tone={state.result.previousEventPresent ? "success" : "danger"} />} />
-                <Metric label="Kết quả chung" value={<StatusBadge value={String(state.result.verified)} tone={state.result.verified ? "success" : "danger"} />} />
+      <Card title="Kết quả đối chiếu mật mã (SHA-256 + Ed25519 + Hash Chain)" loading={state.loading}>
+        {state.loading ? (
+          <LoadingBlock />
+        ) : res ? (
+          <>
+            <div className={`proof-banner ${res.verified ? "verified" : "tampered"}`}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                <strong>
+                  {res.verified
+                    ? "Toàn vẹn dữ liệu hợp lệ — Không phát hiện sửa đổi trái phép"
+                    : "Cảnh báo: Phát hiện dấu hiệu sai lệch hoặc giả mạo bản ghi"}
+                </strong>
+                <StatusBadge value={String(res.verified)} />
               </div>
-            ) : (
-              <div className="text-muted">Không có kết quả kiểm tra.</div>
-            )}
-          </Card>
-        </div>
-      </div>
-    </>
-  );
-}
+            </div>
 
-function Metric({ label, value }) {
-  return (
-    <div className="col-md-4 mb-4">
-      <div className="small text-muted">{label}</div>
-      <div className="font-weight-bold text-gray-800">{value}</div>
-    </div>
+            <div className="meta-grid">
+              <div className="meta-item">
+                <span className="meta-label">Loại dữ liệu</span>
+                <span className="meta-value">{labelOf(res.resourceType)}</span>
+              </div>
+              <div className="meta-item">
+                <span className="meta-label">Mã đối tượng</span>
+                <span className="meta-value mono break-all">{res.resourceId}</span>
+              </div>
+              <div className="meta-item">
+                <span className="meta-label">Số thứ tự chuỗi</span>
+                <span className="meta-value mono">#{res.sequence}</span>
+              </div>
+              <div className="meta-item">
+                <span className="meta-label">Sự kiện liền trước</span>
+                <span className="meta-value mono break-all">{res.previousEventId || "Bản ghi khởi tạo (Genesis)"}</span>
+              </div>
+              <div className="meta-item">
+                <span className="meta-label">Mã băm nội dung (SHA-256)</span>
+                <span className="meta-value"><StatusBadge value={String(res.contentHashValid)} /></span>
+              </div>
+              <div className="meta-item">
+                <span className="meta-label">Chữ ký Ed25519 (Vault)</span>
+                <span className="meta-value"><StatusBadge value={String(res.signatureValid)} /></span>
+              </div>
+              <div className="meta-item">
+                <span className="meta-label">Liên kết chuỗi trước-sau</span>
+                <span className="meta-value"><StatusBadge value={String(res.chainLinkValid)} /></span>
+              </div>
+              <div className="meta-item">
+                <span className="meta-label">Tồn tại bản ghi trước</span>
+                <span className="meta-value"><StatusBadge value={String(res.previousEventPresent)} /></span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="text-muted">Không có kết quả xác thực.</div>
+        )}
+      </Card>
+    </>
   );
 }

@@ -3,6 +3,8 @@ import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import AlertBanner from "../components/AlertBanner.jsx";
 import Card from "../components/Card.jsx";
 import EmptyState from "../components/EmptyState.jsx";
+import { Icon } from "../components/Icons.jsx";
+import MediaThumb from "../components/MediaThumb.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import { SkeletonTable } from "../components/Skeleton.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
@@ -11,7 +13,7 @@ import { useApi } from "../lib/api.jsx";
 import { certStatuses, labelOf } from "../lib/constants.js";
 import { formatDateTime } from "../lib/format.js";
 
-const REVIEW_REQUEST_OPTIONS = { timeoutMs: 45000, retryCount: 1, retryUnsafe: true };
+const REVIEW_REQUEST_OPTIONS = { timeoutMs: 45000, retryCount: 0 };
 
 export default function CertificationsPage() {
   const api = useApi();
@@ -39,8 +41,6 @@ export default function CertificationsPage() {
 
   async function review(item, nextStatus) {
     const note = (notes[item.certId] || "").trim();
-    // The server refuses a rejection with no reason; catching it here saves a
-    // round trip and tells the reviewer which box to fill in.
     if (nextStatus === "rejected" && !note) {
       toast.error("Cần ghi lý do trước khi từ chối chứng nhận.");
       return;
@@ -53,159 +53,165 @@ export default function CertificationsPage() {
         { expectedVersion: item.productVersion, status: nextStatus, reviewNote: note },
         REVIEW_REQUEST_OPTIONS,
       );
-      toast.success(`${describeKind(item.kind)} của "${item.productName}" -> ${labelOf(nextStatus)}`);
+      toast.success(`${describeKind(item.kind)} của "${item.productName}" → ${labelOf(nextStatus)}`);
       setNotes((current) => ({ ...current, [item.certId]: "" }));
       setState((current) => ({ ...current, applying: "" }));
-      // Reload rather than patching the row: the product version moved, so a
-      // stale row in the list would fail its next review with a 409.
       await load();
     } catch (error) {
       setState((current) => ({ ...current, applying: "", error: describeReviewError(error) }));
     }
   }
 
-  const counts = useMemo(() => {
-    const summary = { expired: 0, ocop: 0 };
-    state.items.forEach((item) => {
-      if (item.expired) summary.expired += 1;
-      if (item.kind === "ocop") summary.ocop += 1;
-    });
-    return summary;
-  }, [state.items]);
+  const expiredCount = useMemo(() => state.items.filter((item) => item.expired).length, [state.items]);
 
   return (
     <>
       <PageHeader
-        title="Chứng nhận sản phẩm"
-        subtitle="OCOP, VietGAP, GlobalGAP, hữu cơ, HACCP - người bán khai, quản trị viên xác thực."
+        title="Duyệt chứng nhận nông sản"
+        subtitle="Xem trực tiếp ảnh bản scan OCOP, VietGAP, GlobalGAP, Hữu cơ, HACCP từ IPFS trước khi xác thực"
         actions={
-          <button type="button" className="btn btn-sm btn-outline-primary" onClick={load} disabled={state.loading}>
-            <i className="fas fa-sync-alt mr-2" />
-            Tải lại
+          <button type="button" className="btn btn-secondary btn-sm" onClick={load} disabled={state.loading}>
+            <Icon name="refresh" size={14} />
+            <span>Tải lại</span>
           </button>
         }
       />
 
-      {state.error ? <AlertBanner tone="danger" text={state.error} /> : null}
-      {!isAdmin ? <AlertBanner tone="info" text="Chỉ quản trị viên mới duyệt được chứng nhận." /> : null}
+      <AlertBanner tone="danger" text={state.error} />
+      {!isAdmin ? <AlertBanner tone="info" text="Chỉ quản trị viên mới có quyền duyệt chứng nhận." /> : null}
+      {expiredCount > 0 ? (
+        <AlertBanner
+          tone="warning"
+          text={`Có ${expiredCount} chứng nhận đã quá hạn hiệu lực trong danh sách này. Hãy kiểm tra ngày hết hạn trước khi xác thực.`}
+        />
+      ) : null}
 
       <Card
-        title={`Hàng đợi (${state.items.length})`}
+        title={`Hàng đợi chứng nhận (${state.items.length})`}
         loading={state.loading}
+        flush
         actions={
-          <select
-            className="form-control form-control-sm"
-            value={status}
-            onChange={(event) => setSearchParams(event.target.value ? { status: event.target.value } : {})}
-          >
-            <option value="">Tất cả</option>
+          <div className="filter-pills">
             {certStatuses.map((value) => (
-              <option key={value} value={value}>
+              <button
+                key={value}
+                type="button"
+                className={`filter-pill${status === value ? " active" : ""}`}
+                onClick={() => setSearchParams({ status: value })}
+              >
                 {labelOf(value)}
-              </option>
+              </button>
             ))}
-          </select>
+            <button
+              type="button"
+              className={`filter-pill${status === "" ? " active" : ""}`}
+              onClick={() => setSearchParams({ status: "" })}
+            >
+              Tất cả
+            </button>
+          </div>
         }
       >
-        {counts.expired ? (
-          <AlertBanner
-            tone="danger"
-            compact
-            text={`${counts.expired} chứng nhận đã quá hạn. Hết hạn không phải là bị từ chối - nhãn vẫn cần được xem lại.`}
-          />
-        ) : null}
-
         {state.loading ? (
           <SkeletonTable columns={6} rows={4} />
         ) : state.items.length ? (
-          <div className="table-responsive">
-            <table className="table table-bordered align-middle">
+          <div className="table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
-                  <th>Nhãn</th>
-                  <th>Sản phẩm</th>
-                  <th>Đơn vị cấp</th>
-                  <th>Hiệu lực</th>
+                  <th>Bản scan</th>
+                  <th>Chứng nhận</th>
+                  <th>Sản phẩm &amp; Sạp</th>
+                  <th>Đơn vị cấp &amp; Hiệu lực</th>
                   <th>Trạng thái</th>
-                  <th>Quyết định</th>
+                  <th style={{ minWidth: 250 }}>Quyết định</th>
                 </tr>
               </thead>
               <tbody>
-                {state.items.map((item) => (
-                  <tr key={`${item.productId}-${item.certId}`}>
-                    <td>
-                      <div className="font-weight-bold">{describeKind(item.kind)}</div>
-                      {item.kind === "ocop" && item.ocopStars ? (
-                        <div className="text-warning small">{"★".repeat(item.ocopStars)}</div>
-                      ) : null}
-                      {item.name ? <div className="small text-muted">{item.name}</div> : null}
-                      {item.certificateNo ? <div className="small text-muted">Số: {item.certificateNo}</div> : null}
-                    </td>
-                    <td>
-                      <div>{item.productName || item.productId}</div>
-                      <div className="small text-muted">
-                        <Link to={`/shops/${encodeURIComponent(item.shopId)}`}>{item.shopName || item.shopId}</Link>
-                      </div>
-                      <div className="small text-muted">Phiên bản {item.productVersion}</div>
-                    </td>
-                    <td>
-                      <div>{item.issuer || "Chưa khai"}</div>
-                      {item.documentCid ? (
-                        <div className="small text-muted">Bản scan: {item.documentCid}</div>
-                      ) : (
-                        <div className="small text-danger">Không có bản scan</div>
-                      )}
-                    </td>
-                    <td>
-                      <div className="small">Cấp: {formatDateTime(item.issuedAt)}</div>
-                      <div className="small">Hết hạn: {formatDateTime(item.expiresAt)}</div>
-                      {item.expired ? <span className="badge badge-danger">Quá hạn</span> : null}
-                    </td>
-                    <td>
-                      <StatusBadge value={item.status} />
-                      {item.reviewNote ? <div className="small text-muted mt-1">{item.reviewNote}</div> : null}
-                      {item.reviewedAt ? (
-                        <div className="small text-muted">Duyệt lúc {formatDateTime(item.reviewedAt)}</div>
-                      ) : null}
-                    </td>
-                    <td style={{ minWidth: "240px" }}>
-                      <textarea
-                        className="form-control form-control-sm mb-2"
-                        rows={2}
-                        placeholder="Ghi chú (bắt buộc khi từ chối)"
-                        value={notes[item.certId] || ""}
-                        onChange={(event) => setNotes((current) => ({ ...current, [item.certId]: event.target.value }))}
-                        disabled={!isAdmin}
-                      />
-                      <div className="btn-group btn-group-sm">
-                        <button
-                          type="button"
-                          className="btn btn-success"
-                          disabled={!isAdmin || state.applying === item.certId}
-                          onClick={() => review(item, "verified")}
-                        >
-                          Xác thực
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger"
-                          disabled={!isAdmin || state.applying === item.certId}
-                          onClick={() => review(item, "rejected")}
-                        >
-                          Từ chối
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline-secondary"
-                          disabled={!isAdmin || state.applying === item.certId}
-                          onClick={() => review(item, "pending_review")}
-                        >
-                          Chờ lại
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {state.items.map((item) => {
+                  const docSrc = item.documentUrl || item.documentCid || "";
+                  return (
+                    <tr key={`${item.productId}-${item.certId}`}>
+                      <td>
+                        <MediaThumb
+                          src={docSrc}
+                          alt={`${describeKind(item.kind)} — ${item.productName || item.productId}`}
+                          size={60}
+                          emptyLabel="Chưa có scan"
+                        />
+                      </td>
+                      <td>
+                        <div className="text-strong">{describeKind(item.kind)}</div>
+                        {item.kind === "ocop" && item.ocopStars ? (
+                          <div className="text-small" style={{ color: "#b45309", fontWeight: 600 }}>
+                            OCOP {item.ocopStars} sao
+                          </div>
+                        ) : null}
+                        {item.name ? <div className="text-small text-secondary">{item.name}</div> : null}
+                        {item.certificateNo ? <div className="text-small text-muted mono">Số: {item.certificateNo}</div> : null}
+                      </td>
+                      <td>
+                        <div className="text-strong">{item.productName || item.productId}</div>
+                        <div className="text-small">
+                          <Link to={`/shops/${encodeURIComponent(item.shopId)}`}>{item.shopName || item.shopId}</Link>
+                        </div>
+                        <div className="text-small text-muted mono">v{item.productVersion}</div>
+                      </td>
+                      <td>
+                        <div className="text-strong">{item.issuer || "Chưa khai đơn vị cấp"}</div>
+                        <div className="text-small text-muted">Cấp: {formatDateTime(item.issuedAt)}</div>
+                        <div className="text-small text-muted">Hết hạn: {formatDateTime(item.expiresAt)}</div>
+                        {item.expired ? <StatusBadge value="rejected" tone="danger" label="Đã quá hạn" /> : null}
+                      </td>
+                      <td>
+                        <StatusBadge value={item.status} />
+                        {item.reviewNote ? <div className="text-small text-secondary" style={{ marginTop: 4 }}>{item.reviewNote}</div> : null}
+                        {item.reviewedAt ? (
+                          <div className="text-small text-muted">{formatDateTime(item.reviewedAt)}</div>
+                        ) : null}
+                      </td>
+                      <td>
+                        <textarea
+                          className="textarea"
+                          rows={2}
+                          placeholder="Ghi chú duyệt (bắt buộc khi từ chối)"
+                          value={notes[item.certId] || ""}
+                          onChange={(event) => setNotes((current) => ({ ...current, [item.certId]: event.target.value }))}
+                          disabled={!isAdmin}
+                          style={{ marginBottom: 8 }}
+                        />
+                        <div className="btn-row">
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={!isAdmin || state.applying === item.certId}
+                            onClick={() => review(item, "verified")}
+                          >
+                            Xác thực
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger-soft btn-sm"
+                            disabled={!isAdmin || state.applying === item.certId}
+                            onClick={() => review(item, "rejected")}
+                          >
+                            Từ chối
+                          </button>
+                          {item.status !== "pending_review" ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={!isAdmin || state.applying === item.certId}
+                              onClick={() => review(item, "pending_review")}
+                            >
+                              Chờ lại
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -223,18 +229,16 @@ const kindLabels = {
   globalgap: "GlobalGAP",
   organic: "Hữu cơ",
   haccp: "HACCP",
-  other: "Khác",
+  other: "Chứng nhận khác",
 };
 
 function describeKind(kind) {
-  return kindLabels[String(kind)] || String(kind || "Khác");
+  return kindLabels[String(kind)] || String(kind || "Chứng nhận khác");
 }
 
 function describeReviewError(error) {
-  // A 409 here always means the product moved since the queue was drawn, which
-  // the reviewer fixes by reloading rather than by retrying.
   if (error?.status === 409) {
     return "Sản phẩm đã thay đổi từ lúc mở hàng đợi. Hãy tải lại rồi duyệt lại.";
   }
-  return error?.message || "Không duyệt được chứng nhận";
+  return error?.message || "Không duyệt được chứng nhận.";
 }

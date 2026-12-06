@@ -23,6 +23,10 @@ export function SessionProvider({ children }) {
     () => ({
       session,
       setSession(nextSession) {
+        if (!isAdminSession(nextSession)) {
+          setSessionState(emptySession());
+          return;
+        }
         setSessionState({
           ...emptySession(),
           ...nextSession,
@@ -47,10 +51,27 @@ export function useSession() {
   return context;
 }
 
+export function isAdminSession(session) {
+  return Boolean(session?.accessToken) && String(session?.role || "").trim().toLowerCase() === "admin";
+}
+
 export function RequireSession({ children }) {
-  const { session } = useSession();
-  if (!session.accessToken) {
-    return <Navigate to="/login" replace />;
+  const { session, clearSession } = useSession();
+  const hasNonAdminToken = Boolean(session?.accessToken) && !isAdminSession(session);
+  useEffect(() => {
+    if (hasNonAdminToken) {
+      clearSession();
+    }
+  }, [hasNonAdminToken, clearSession]);
+
+  if (!isAdminSession(session)) {
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={hasNonAdminToken ? { error: "Chỉ tài khoản quản trị viên (admin) mới được truy cập trang quản trị." } : undefined}
+      />
+    );
   }
   return children;
 }
@@ -77,11 +98,15 @@ function loadSession() {
       return emptySession();
     }
     const parsed = JSON.parse(raw);
-    return {
+    const hydrated = {
       ...emptySession(),
       ...parsed,
       apiBaseUrl: normalizeApiBase(parsed.apiBaseUrl || DEFAULT_API_BASE),
     };
+    if (hydrated.accessToken && !isAdminSession(hydrated)) {
+      return { ...emptySession(), apiBaseUrl: hydrated.apiBaseUrl };
+    }
+    return hydrated;
   } catch {
     return emptySession();
   }

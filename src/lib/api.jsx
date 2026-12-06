@@ -84,7 +84,7 @@ async function requestJsonOnce(url, options = {}) {
     return payload;
   } catch (error) {
     if (error?.name === "AbortError") {
-      const timeoutError = new Error("Yeu cau qua thoi gian cho phep. Vui long thu lai sau it giay.");
+      const timeoutError = new Error("Yêu cầu quá thời gian cho phép. Vui lòng thử lại sau ít giây.");
       timeoutError.name = "TimeoutError";
       timeoutError.status = 408;
       throw timeoutError;
@@ -95,6 +95,47 @@ async function requestJsonOnce(url, options = {}) {
       window.clearTimeout(timeoutId);
     }
   }
+}
+
+const refreshLocks = new Map();
+
+async function refreshSessionSingleFlight(session, setSession, clearSession, timeoutMs) {
+  const lockKey = `${normalizeApiBase(session.apiBaseUrl)}::${session.refreshToken}`;
+  if (refreshLocks.has(lockKey)) {
+    return refreshLocks.get(lockKey);
+  }
+  const promise = (async () => {
+    try {
+      const refreshed = await requestJson(`${normalizeApiBase(session.apiBaseUrl)}/auth/refresh`, {
+        method: "POST",
+        body: { refreshToken: session.refreshToken },
+        timeoutMs,
+      });
+      if (String(refreshed.role || session.role || "").trim().toLowerCase() !== "admin") {
+        clearSession();
+        const forbidden = new Error("Tài khoản không còn quyền quản trị viên.");
+        forbidden.status = 403;
+        throw forbidden;
+      }
+      const nextSession = {
+        ...session,
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || session.refreshToken,
+        userId: refreshed.userId || session.userId,
+        email: refreshed.email || session.email,
+        role: refreshed.role || session.role,
+      };
+      setSession(nextSession);
+      return nextSession;
+    } catch (refreshError) {
+      clearSession();
+      throw refreshError;
+    } finally {
+      refreshLocks.delete(lockKey);
+    }
+  })();
+  refreshLocks.set(lockKey, promise);
+  return promise;
 }
 
 export function createApiClient(session, setSession, clearSession) {
@@ -113,34 +154,17 @@ export function createApiClient(session, setSession, clearSession) {
         error.status === 401 &&
         session.refreshToken &&
         !path.startsWith("/auth/login") &&
+        !path.startsWith("/admin/auth/login") &&
         !path.startsWith("/auth/refresh")
       ) {
-        try {
-          const refreshed = await requestJson(`${normalizeApiBase(session.apiBaseUrl)}/auth/refresh`, {
-            method: "POST",
-            body: { refreshToken: session.refreshToken },
-            timeoutMs: options.timeoutMs,
-          });
-          const nextSession = {
-            ...session,
-            accessToken: refreshed.accessToken,
-            refreshToken: refreshed.refreshToken || session.refreshToken,
-            userId: refreshed.userId || session.userId,
-            email: refreshed.email || session.email,
-            role: refreshed.role || session.role,
-          };
-          setSession(nextSession);
-          return requestJson(url, {
-            ...options,
-            headers: {
-              Authorization: `Bearer ${nextSession.accessToken}`,
-              ...(options.headers || {}),
-            },
-          });
-        } catch (refreshError) {
-          clearSession();
-          throw refreshError;
-        }
+        const nextSession = await refreshSessionSingleFlight(session, setSession, clearSession, options.timeoutMs);
+        return requestJson(url, {
+          ...options,
+          headers: {
+            Authorization: `Bearer ${nextSession.accessToken}`,
+            ...(options.headers || {}),
+          },
+        });
       }
       throw error;
     }

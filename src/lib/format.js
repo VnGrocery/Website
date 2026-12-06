@@ -1,5 +1,10 @@
-export function roundNumber(value, digits = 2) {
-  return typeof value === "number" && !Number.isNaN(value) ? value.toFixed(digits) : "0.00";
+export function roundNumber(value, digits = 1) {
+  return typeof value === "number" && !Number.isNaN(value) ? value.toFixed(digits) : "0.0";
+}
+
+export function formatVnd(amount) {
+  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return "—";
+  return `${Math.round(Number(amount)).toLocaleString("vi-VN")} đ`;
 }
 
 export function formatDateTime(value) {
@@ -7,21 +12,37 @@ export function formatDateTime(value) {
     return "Chưa có";
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Chưa có" : date.toLocaleString();
+  return Number.isNaN(date.getTime())
+    ? "Chưa có"
+    : date.toLocaleString("vi-VN", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
 }
 
-export function shortText(value, prefix = 8, suffix = 6) {
+export function shortText(value, prefix = 10, suffix = 6) {
   if (!value) {
-    return "Chưa có";
+    return "—";
   }
-  return value.length <= prefix + suffix + 3 ? value : `${value.slice(0, prefix)}...${value.slice(-suffix)}`;
+  const str = String(value);
+  return str.length <= prefix + suffix + 3 ? str : `${str.slice(0, prefix)}…${str.slice(-suffix)}`;
 }
 
 export function toneOf(value) {
-  if (["active", "completed", "verified", "trusted"].includes(value)) return "success";
-  if (["pending", "pending_review", "draft"].includes(value)) return "warning";
-  if (["flagged", "rejected", "revoked", "suspended", "disabled"].includes(value)) return "danger";
-  return "secondary";
+  const key = String(value || "").toLowerCase();
+  if (["active", "published", "completed", "verified", "trusted", "anchored", "reanchored", "excellent", "good", "true"].includes(key)) {
+    return "success";
+  }
+  if (["pending", "pending_review", "pending_anchor", "draft", "warning", "watch", "new", "not_anchored"].includes(key)) {
+    return "warning";
+  }
+  if (["flagged", "rejected", "revoked", "suspended", "disabled", "deleted", "high_risk", "mismatch_detected", "risk", "false"].includes(key)) {
+    return "danger";
+  }
+  return "neutral";
 }
 
 export function prettyJson(value) {

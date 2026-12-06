@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { Icon } from "./Icons.jsx";
 
 const ConfirmContext = createContext(null);
 
@@ -17,43 +18,52 @@ export function ConfirmProvider({ children }) {
   );
 
   function close(answer) {
-    if (!dialog) {
-      return;
-    }
+    if (!dialog) return;
     dialog.resolve(answer);
     setDialog(null);
   }
+
+  useEffect(() => {
+    if (!dialog) return undefined;
+    function onKey(event) {
+      if (event.key === "Escape") close(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dialog]);
+
+  const confirmClass =
+    dialog?.confirmTone === "danger"
+      ? "btn btn-danger"
+      : dialog?.confirmTone === "warning"
+        ? "btn btn-warn-soft"
+        : "btn btn-primary";
 
   return (
     <ConfirmContext.Provider value={value}>
       {children}
       {dialog ? (
-        <>
-          <div className="modal-backdrop fade show" />
-          <div className="modal fade show d-block" tabIndex="-1" role="dialog">
-            <div className="modal-dialog modal-dialog-centered" role="document">
-              <div className="modal-content">
-                <div className="modal-header">
-                  <h5 className="modal-title">{dialog.title || "Xác nhận thao tác"}</h5>
-                  <button type="button" className="close" onClick={() => close(false)}>
-                    <span aria-hidden="true">&times;</span>
-                  </button>
-                </div>
-                <div className="modal-body">
-                  <p className="mb-0">{dialog.message || "Bạn có chắc muốn tiếp tục không?"}</p>
-                </div>
-                <div className="modal-footer">
-                  <button type="button" className="btn btn-secondary" onClick={() => close(false)}>
-                    Hủy
-                  </button>
-                  <button type="button" className={`btn btn-${dialog.confirmTone || "primary"}`} onClick={() => close(true)}>
-                    {dialog.confirmLabel || "Xác nhận"}
-                  </button>
-                </div>
-              </div>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => close(false)}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3 className="modal-title">{dialog.title || "Xác nhận thao tác"}</h3>
+              <button type="button" className="btn-icon" onClick={() => close(false)} aria-label="Đóng">
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: 0 }}>{dialog.message || "Bạn có chắc muốn tiếp tục không?"}</p>
+            </div>
+            <div className="modal-foot">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => close(false)}>
+                Hủy
+              </button>
+              <button type="button" className={`${confirmClass} btn-sm`} onClick={() => close(true)}>
+                {dialog.confirmLabel || "Xác nhận"}
+              </button>
             </div>
           </div>
-        </>
+        </div>
       ) : null}
     </ConfirmContext.Provider>
   );

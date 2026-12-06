@@ -6,118 +6,124 @@ import DataTable from "../components/DataTable.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
 import { useApi } from "../lib/api.jsx";
+import { labelOf } from "../lib/constants.js";
+import { shortText } from "../lib/format.js";
 
 export default function VerifyResourcePage() {
   const api = useApi();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [resourceType, setResourceType] = useState(searchParams.get("resourceType") || "");
-  const [resourceId, setResourceId] = useState(searchParams.get("resourceId") || "");
+  const committedType = (searchParams.get("resourceType") || "").trim();
+  const committedId = (searchParams.get("resourceId") || "").trim();
+  const [resourceType, setResourceType] = useState(committedType);
+  const [resourceId, setResourceId] = useState(committedId);
   const [state, setState] = useState({ loading: false, error: "", result: null });
 
   useEffect(() => {
-    if (!resourceType || !resourceId) {
-      return;
-    }
+    setResourceType(committedType);
+    setResourceId(committedId);
+  }, [committedType, committedId]);
+
+  useEffect(() => {
+    if (!committedType || !committedId) return;
     let active = true;
     async function load() {
       setState({ loading: true, error: "", result: null });
       try {
-        const result = await api.get("/events/verify", { resourceType, resourceId });
-        if (active) {
-          setState({ loading: false, error: "", result });
-        }
+        const result = await api.get("/events/verify", { resourceType: committedType, resourceId: committedId });
+        if (active) setState({ loading: false, error: "", result });
       } catch (error) {
-        if (active) {
-          setState({ loading: false, error: error.message, result: null });
-        }
+        if (active) setState({ loading: false, error: error.message, result: null });
       }
     }
     load();
     return () => {
       active = false;
     };
-  }, [api, resourceId, resourceType]);
+  }, [api, committedId, committedType]);
+
+  const res = state.result;
 
   return (
     <>
       <PageHeader
-        title="Kiểm tra theo mục"
-        subtitle="Kiểm tra toàn bộ lịch sử thay đổi của một mục dữ liệu"
+        title="Kiểm tra toàn chuỗi theo mục"
+        subtitle="Xác minh liên tục toàn bộ lịch sử chỉnh sửa (hash chain & Ed25519) của một cửa hàng, sản phẩm hoặc cam kết"
         showBack
         backTo="/events"
+        backLabel="Nhật ký thay đổi"
       />
       <AlertBanner tone="danger" text={state.error} />
 
-      <div className="row">
-        <div className="col-12 mb-4">
-          <Card title="Tra cứu">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                setSearchParams({ resourceType, resourceId });
-              }}
-            >
-              <div className="form-row align-items-end">
-                <div className="col-md-4 mb-3">
-                  <label>Loại mục</label>
-                  <input className="form-control" value={resourceType} onChange={(event) => setResourceType(event.target.value)} required />
-                </div>
-                <div className="col-md-4 mb-3">
-                  <label>Mã mục</label>
-                  <input className="form-control" value={resourceId} onChange={(event) => setResourceId(event.target.value)} required />
-                </div>
-                <div className="col-md-2 mb-3">
-                  <button type="submit" className="btn btn-primary btn-block">Kiểm tra</button>
+      <Card title="Tra cứu đối tượng cần xác minh">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setSearchParams({ resourceType, resourceId });
+          }}
+        >
+          <div className="field-grid">
+            <div className="field">
+              <label>Loại mục</label>
+              <input
+                className="input"
+                placeholder="shop, product, pledge..."
+                value={resourceType}
+                onChange={(event) => setResourceType(event.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Mã mục (ID)</label>
+              <input
+                className="input mono"
+                placeholder="Nhập mã ID của đối tượng"
+                value={resourceId}
+                onChange={(event) => setResourceId(event.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <button type="submit" className="btn btn-primary">Xác minh toàn chuỗi</button>
+            </div>
+          </div>
+        </form>
+      </Card>
+
+      <Card title="Kết quả xác minh chuỗi" loading={state.loading} flush={Boolean(res)}>
+        {res ? (
+          <>
+            <div style={{ padding: "18px 20px 14px" }}>
+              <div className={`proof-banner ${res.verified ? "verified" : "tampered"}`}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                  <strong>
+                    {res.verified
+                      ? `Toàn bộ ${res.eventCount} sự kiện của ${labelOf(res.resourceType)} đều hợp lệ`
+                      : "Phát hiện đứt gãy hoặc sai lệch trong chuỗi sự kiện"}
+                  </strong>
+                  <StatusBadge value={String(res.verified)} />
                 </div>
               </div>
-            </form>
-          </Card>
-        </div>
+            </div>
 
-        <div className="col-12">
-          <Card title="Kết quả kiểm tra" loading={state.loading}>
-            {state.result ? (
-              <>
-                <div className="row mb-3">
-                  <div className="col-md-3">
-                    <div className="small text-muted">Loại mục</div>
-                    <div className="font-weight-bold text-gray-800">{state.result.resourceType}</div>
-                  </div>
-                  <div className="col-md-3">
-                    <div className="small text-muted">Mã mục</div>
-                    <div className="font-weight-bold text-gray-800">{state.result.resourceId}</div>
-                  </div>
-                  <div className="col-md-3">
-                    <div className="small text-muted">Số sự kiện</div>
-                    <div className="font-weight-bold text-gray-800">{state.result.eventCount}</div>
-                  </div>
-                  <div className="col-md-3">
-                    <div className="small text-muted">Kết quả chung</div>
-                    <div><StatusBadge value={String(state.result.verified)} tone={state.result.verified ? "success" : "danger"} /></div>
-                  </div>
-                </div>
-
-                <DataTable
-                  columns={["Mã thay đổi", "STT", "Nội dung", "Xác nhận", "Liên kết", "Kết quả", "Mở"]}
-                  rows={(state.result.events || []).map((event) => [
-                    event.eventId,
-                    event.sequence,
-                    <StatusBadge key={`${event.eventId}-content`} value={String(event.contentHashValid)} tone={event.contentHashValid ? "success" : "danger"} />,
-                    <StatusBadge key={`${event.eventId}-signature`} value={String(event.signatureValid)} tone={event.signatureValid ? "success" : "danger"} />,
-                    <StatusBadge key={`${event.eventId}-chain`} value={String(event.chainLinkValid)} tone={event.chainLinkValid ? "success" : "danger"} />,
-                    <StatusBadge key={`${event.eventId}-verified`} value={String(event.verified)} tone={event.verified ? "success" : "danger"} />,
-                    <Link key={`${event.eventId}-open`} className="btn btn-outline-primary btn-sm" to={`/events/${event.eventId}/verify`}>
-                      Mở
-                    </Link>,
-                  ])}
-                />
-              </>
-            ) : (
-              <div className="text-muted">Nhập loại mục và mã mục để kiểm tra.</div>
-            )}
-          </Card>
-        </div>
-      </div>
+            <DataTable
+              columns={["Mã sự kiện", "STT", "Hash nội dung", "Chữ ký Ed25519", "Liên kết chuỗi", "Kết quả", "Chi tiết"]}
+              rows={(res.events || []).map((event) => [
+                <span key={`${event.eventId}-id`} className="mono">{shortText(event.eventId, 10, 6)}</span>,
+                <span key={`${event.eventId}-seq`} className="mono">#{event.sequence}</span>,
+                <StatusBadge key={`${event.eventId}-content`} value={String(event.contentHashValid)} />,
+                <StatusBadge key={`${event.eventId}-signature`} value={String(event.signatureValid)} />,
+                <StatusBadge key={`${event.eventId}-chain`} value={String(event.chainLinkValid)} />,
+                <StatusBadge key={`${event.eventId}-verified`} value={String(event.verified)} />,
+                <Link key={`${event.eventId}-open`} className="btn btn-brand-soft btn-sm" to={`/events/${event.eventId}/verify`}>
+                  Mở
+                </Link>,
+              ])}
+            />
+          </>
+        ) : (
+          <div className="text-muted">Nhập loại mục và mã mục ở phía trên để bắt đầu đối chiếu.</div>
+        )}
+      </Card>
     </>
   );
 }

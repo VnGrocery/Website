@@ -1,14 +1,16 @@
-export default function Card({ title, loading = false, actions = null, children }) {
+export default function Card({ title, loading = false, actions = null, flush = false, children }) {
   return (
-    <div className="card shadow mb-4">
-      <div className="card-header py-3 d-flex flex-row align-items-center justify-content-between">
-        <h6 className="m-0 font-weight-bold text-primary">{title}</h6>
-        <div className="d-flex align-items-center">
-          {actions}
-          {loading ? <span className="badge badge-light ml-2">Đang tải</span> : null}
+    <section className="panel">
+      {title || actions || loading ? (
+        <div className="panel-head">
+          <h2 className="panel-title">
+            <span>{title}</span>
+            {loading ? <span className="loading-chip">Đang tải…</span> : null}
+          </h2>
+          {actions ? <div className="panel-head-actions">{actions}</div> : null}
         </div>
-      </div>
-      <div className="card-body">{children}</div>
-    </div>
+      ) : null}
+      <div className={`panel-body${flush ? " flush" : ""}`}>{children}</div>
+    </section>
   );
 }

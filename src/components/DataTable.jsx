@@ -1,9 +1,9 @@
 import EmptyState from "./EmptyState.jsx";
 
-export default function DataTable({ columns, rows, emptyText = "No data found." }) {
+export default function DataTable({ columns, rows, emptyText = "Không có dữ liệu." }) {
   return (
-    <div className="table-responsive">
-      <table className="table table-bordered">
+    <div className="table-wrap">
+      <table className="data-table">
         <thead>
           <tr>
             {columns.map((column) => (
