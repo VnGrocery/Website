@@ -39,6 +39,7 @@ export default function Layout() {
       {
         label: "Blockchain & Hệ thống",
         items: [
+          { to: "/blockscan", label: "Blockscan", icon: "blocks" },
           { to: "/events", label: "Nhật ký & Xác thực", icon: "chain" },
           { to: "/settings", label: "Cài đặt", icon: "settings" },
           { to: "/account", label: "Tài khoản", icon: "user" },

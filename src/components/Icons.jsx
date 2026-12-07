@@ -71,6 +71,15 @@ export function Icon({ name, size = 18, className = "" }) {
           <path d="M12 7v5l3 2" />
         </svg>
       );
+    case "blocks":
+      return (
+        <svg {...props}>
+          <path d="M12 2l8.5 4.8v10.4L12 22l-8.5-4.8V6.8L12 2z" />
+          <path d="M12 12l8.5-5.2" />
+          <path d="M12 12v10" />
+          <path d="M12 12L3.5 6.8" />
+        </svg>
+      );
     case "chain":
       return (
         <svg {...props}>

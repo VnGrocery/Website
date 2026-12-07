@@ -33,13 +33,13 @@ export function shortText(value, prefix = 10, suffix = 6) {
 
 export function toneOf(value) {
   const key = String(value || "").toLowerCase();
-  if (["active", "published", "completed", "verified", "trusted", "anchored", "reanchored", "excellent", "good", "true"].includes(key)) {
+  if (["active", "published", "completed", "verified", "trusted", "anchored", "reanchored", "excellent", "good", "true", "success"].includes(key)) {
     return "success";
   }
   if (["pending", "pending_review", "pending_anchor", "draft", "warning", "watch", "new", "not_anchored"].includes(key)) {
     return "warning";
   }
-  if (["flagged", "rejected", "revoked", "suspended", "disabled", "deleted", "high_risk", "mismatch_detected", "risk", "false"].includes(key)) {
+  if (["flagged", "rejected", "revoked", "suspended", "disabled", "deleted", "high_risk", "mismatch_detected", "risk", "false", "reverted"].includes(key)) {
     return "danger";
   }
   return "neutral";

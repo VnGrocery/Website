@@ -5,6 +5,7 @@ import Layout from "./components/Layout.jsx";
 import { ConfirmProvider } from "./components/ConfirmDialog.jsx";
 import { ToastProvider } from "./components/ToastStack.jsx";
 import AccountPage from "./pages/AccountPage.jsx";
+import BlockscanPage from "./pages/BlockscanPage.jsx";
 import BuyerChecksPage from "./pages/BuyerChecksPage.jsx";
 import CertificationsPage from "./pages/CertificationsPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
@@ -60,6 +61,7 @@ function AppRoutes() {
         <Route path="freshness-reports" element={<FreshnessReportsPage />} />
         <Route path="certifications" element={<CertificationsPage />} />
         <Route path="moderation-logs" element={<ModerationLogsPage />} />
+        <Route path="blockscan" element={<BlockscanPage />} />
         <Route path="events" element={<EventsPage />} />
         <Route path="events/verify" element={<VerifyResourcePage />} />
         <Route path="events/:eventId/verify" element={<VerifyEventPage />} />

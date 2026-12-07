@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useOutletContext, useParams, useSearchParams } from "react-router-dom";
+import { Link, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import AlertBanner from "../components/AlertBanner.jsx";
 import Card from "../components/Card.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
@@ -410,6 +410,17 @@ export default function ShopDetailPage() {
                     <Icon name="refresh" size={14} />
                     <span>{state.saving === `proof:${proof.pledgeId}` ? "Đang đối chiếu..." : "Kiểm tra lại trên Besu"}</span>
                   </button>
+                  <Link
+                    className="btn btn-secondary btn-sm"
+                    to={
+                      proof.integrity?.chainTxHash
+                        ? `/blockscan?tx=${encodeURIComponent(proof.integrity.chainTxHash)}`
+                        : `/blockscan?record=${encodeURIComponent(proof.pledgeId)}`
+                    }
+                  >
+                    <Icon name="blocks" size={14} />
+                    <span>Mở trên Blockscan</span>
+                  </Link>
                 </div>
 
                 {(proof.recommendedActions || []).length ? (

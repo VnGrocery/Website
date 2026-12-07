@@ -36,7 +36,7 @@ export default function BuyerChecksPage() {
   const isAdmin = String(me?.role || "").toLowerCase() === "admin";
   const [searchParams, setSearchParams] = useSearchParams();
   const filters = useMemo(() => ({ ...defaultFilters, ...Object.fromEntries(searchParams.entries()) }), [searchParams]);
-  const [state, setState] = useState({ loading: true, error: "", items: [], pagination: null, selected: [], applying: false });
+  const [state, setState] = useState({ loading: true, error: "", items: [], pagination: null, selected: [], applyingKey: "" });
   const [bulk, setBulk] = useState({ status: "flagged", note: "" });
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
@@ -82,24 +82,31 @@ export default function BuyerChecksPage() {
   }, [api, filters.checkId, filters.shopId, filters.bundleId, filters.productId, filters.buyerUserId, filters.status, filters.verdict, filters.createdAfter, filters.createdBefore, filters.page]);
 
   async function moderateOne(item, status, moderationNote) {
-    setState((current) => ({ ...current, applying: true, error: "" }));
+    const key = `${item.checkId}:${status}`;
+    setState((current) => ({ ...current, applyingKey: key, error: "" }));
     try {
       const updated = await patchBuyerCheckWithRetry(api, item, { status, moderationNote });
-      setState((current) => ({
-        ...current,
-        applying: false,
-        items: current.items.map((row) => (row.checkId === item.checkId ? { ...row, ...updated } : row)),
-      }));
-      toast.success(`Đã cập nhật lượt kiểm tra → ${labelOf(status)}`);
+      setState((current) => {
+        const nextItems = current.items
+          .map((row) => (row.checkId === item.checkId ? { ...row, ...updated } : row))
+          .filter((row) => matchesActiveFilters(row, filters));
+        return {
+          ...current,
+          applyingKey: "",
+          items: nextItems,
+          selected: current.selected.filter((id) => nextItems.some((row) => row.checkId === id)),
+        };
+      });
+      toast.success(`Đã cập nhật lượt kiểm tra → ${labelOf(updated.verdict || status)}`);
     } catch (error) {
-      setState((current) => ({ ...current, applying: false, error: describeModerationError(error) }));
+      setState((current) => ({ ...current, applyingKey: "", error: describeModerationError(error) }));
     }
   }
 
   async function applyBulkModeration() {
     const targets = state.items.filter((item) => state.selected.includes(item.checkId));
     if (!targets.length) return;
-    setState((current) => ({ ...current, applying: true, error: "" }));
+    setState((current) => ({ ...current, applyingKey: "bulk", error: "" }));
     try {
       const updates = await Promise.all(
         targets.map(async (item) => {
@@ -113,13 +120,15 @@ export default function BuyerChecksPage() {
       const updateMap = new Map(updates.map((entry) => [entry.checkId, entry.updated]));
       setState((current) => ({
         ...current,
-        applying: false,
+        applyingKey: "",
         selected: [],
-        items: current.items.map((item) => (updateMap.has(item.checkId) ? { ...item, ...updateMap.get(item.checkId) } : item)),
+        items: current.items
+          .map((item) => (updateMap.has(item.checkId) ? { ...item, ...updateMap.get(item.checkId) } : item))
+          .filter((row) => matchesActiveFilters(row, filters)),
       }));
       toast.success(`Đã duyệt ${updates.length} lượt kiểm tra`);
     } catch (error) {
-      setState((current) => ({ ...current, applying: false, error: describeModerationError(error) }));
+      setState((current) => ({ ...current, applyingKey: "", error: describeModerationError(error) }));
     }
   }
 
@@ -200,6 +209,7 @@ export default function BuyerChecksPage() {
             <div className="filter-pills">
               {[
                 { value: "", label: "Tất cả" },
+                { value: "pending", label: "Chờ duyệt" },
                 { value: "high_risk", label: "Rủi ro cao" },
                 { value: "warning", label: "Cần chú ý" },
                 { value: "trusted", label: "Đáng tin cậy" },
@@ -224,6 +234,7 @@ export default function BuyerChecksPage() {
               onChange={(event) => setSearchParams(compactQuery({ ...filters, status: event.target.value, page: "1" }))}
             >
               <option value="">Tất cả</option>
+              <option value="pending_review">Chờ duyệt</option>
               {buyerCheckStatuses.map((option) => (
                 <option key={option} value={option}>{labelOf(option)}</option>
               ))}
@@ -281,8 +292,8 @@ export default function BuyerChecksPage() {
             onChange={(event) => setBulk((current) => ({ ...current, note: event.target.value }))}
             placeholder={suggestBuyerNoteForStatus(bulk.status)}
           />
-          <button type="button" className="btn btn-primary btn-sm" disabled={!isAdmin || state.applying} onClick={applyBulkModeration}>
-            {state.applying ? "Đang áp dụng..." : "Áp dụng hàng loạt"}
+          <button type="button" className="btn btn-primary btn-sm" disabled={!isAdmin || Boolean(state.applyingKey)} onClick={applyBulkModeration}>
+            {state.applyingKey === "bulk" ? "Đang áp dụng..." : "Áp dụng hàng loạt"}
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setState((current) => ({ ...current, selected: [] }))}>
             Bỏ chọn
@@ -361,35 +372,60 @@ export default function BuyerChecksPage() {
                       ) : (
                         <span className="text-muted">Không có cảnh báo</span>
                       )}
+                      {item.moderationNote ? (
+                        <div className="text-muted" style={{ marginTop: 4 }}>
+                          Duyệt: {item.moderationNote}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="text-small text-muted tabular">{formatDateTime(item.updatedAt || item.createdAt)}</td>
                     <td>
-                      <div className="btn-row">
-                        <button
-                          type="button"
-                          className="btn btn-brand-soft btn-sm"
-                          disabled={!isAdmin || state.applying}
-                          onClick={() => moderateOne(item, "completed", "Đã xác nhận sau khi quản trị kiểm tra")}
-                        >
-                          Xác nhận
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-warn-soft btn-sm"
-                          disabled={!isAdmin || state.applying}
-                          onClick={() => moderateOne(item, "flagged", "Gắn cờ theo dõi do có tín hiệu rủi ro")}
-                        >
-                          Gắn cờ
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger-soft btn-sm"
-                          disabled={!isAdmin || state.applying}
-                          onClick={() => moderateOne(item, "rejected", "Từ chối do dữ liệu kiểm tra không hợp lệ")}
-                        >
-                          Từ chối
-                        </button>
-                      </div>
+                      {(() => {
+                        const busy = Boolean(state.applyingKey);
+                        const isConfirmed = item.status === "completed" && item.verdict !== "pending";
+                        const isFlagged = item.status === "flagged";
+                        const isRejected = item.status === "rejected";
+                        return (
+                          <div className="btn-row">
+                            <button
+                              type="button"
+                              className="btn btn-brand-soft btn-sm"
+                              disabled={!isAdmin || busy || isConfirmed}
+                              onClick={() => moderateOne(item, "completed", "Đã xác nhận sau khi quản trị kiểm tra")}
+                            >
+                              {state.applyingKey === `${item.checkId}:completed`
+                                ? "Đang duyệt…"
+                                : isConfirmed
+                                  ? "Đã xác nhận"
+                                  : "Xác nhận"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-warn-soft btn-sm"
+                              disabled={!isAdmin || busy || isFlagged}
+                              onClick={() => moderateOne(item, "flagged", "Gắn cờ theo dõi do có tín hiệu rủi ro")}
+                            >
+                              {state.applyingKey === `${item.checkId}:flagged`
+                                ? "Đang lưu…"
+                                : isFlagged
+                                  ? "Đã gắn cờ"
+                                  : "Gắn cờ"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger-soft btn-sm"
+                              disabled={!isAdmin || busy || isRejected}
+                              onClick={() => moderateOne(item, "rejected", "Từ chối do dữ liệu kiểm tra không hợp lệ")}
+                            >
+                              {state.applyingKey === `${item.checkId}:rejected`
+                                ? "Đang lưu…"
+                                : isRejected
+                                  ? "Đã từ chối"
+                                  : "Từ chối"}
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}
@@ -429,6 +465,12 @@ async function patchBuyerCheckWithRetry(api, item, input) {
       moderationNote: input.moderationNote || "",
     }, MODERATION_REQUEST_OPTIONS);
   }
+}
+
+function matchesActiveFilters(row, filters) {
+  if (filters.status && row.status !== filters.status) return false;
+  if (filters.verdict && row.verdict !== filters.verdict) return false;
+  return true;
 }
 
 function compactQuery(input) {

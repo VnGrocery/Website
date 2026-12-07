@@ -127,11 +127,11 @@ export default function DashboardPage() {
               </div>
             </Link>
 
-            <Link className="kpi-tile" to="/events">
+            <Link className="kpi-tile" to="/blockscan">
               <div className="kpi-head">
                 <span>Bản ghi đã neo Blockchain</span>
                 <span className="kpi-icon">
-                  <Icon name="chain" size={16} />
+                  <Icon name="blocks" size={16} />
                 </span>
               </div>
               <div className="kpi-value">{anchoredTotal}</div>
